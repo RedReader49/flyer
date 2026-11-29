@@ -1,5 +1,5 @@
 /* App-shell cache only. Article fetches and remote images go to the network. */
-const CACHE = "flyer-maker-v1";
+const CACHE = "flyer-maker-v2";
 const SHELL = [
   "./",
   "./index.html",

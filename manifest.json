@@ -1,7 +1,7 @@
 {
   "name": "Flyer Maker",
   "short_name": "Flyer Maker",
-  "description": "Local flyer maker for FRSO statements and Fight Back! News articles.",
+  "description": "Print flyer maker for FRSO statements and Fight Back! News articles.",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#1a1210",

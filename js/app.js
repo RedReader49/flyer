@@ -1,4 +1,4 @@
-/* Flyer Maker — local only. No analytics. The only optional network
+/* Flyer Maker. No analytics. The only optional network
    call is a frso.org WordPress REST fetch the user asks for. */
 (() => {
   "use strict";
@@ -755,9 +755,10 @@
       }
     });
     $("photo-upload").addEventListener("change", onUpload);
-    $("btn-print").addEventListener("click", () => {
-      window.print();
-    });
+    const doPrint = () => window.print();
+    $("btn-print").addEventListener("click", doPrint);
+    const printControls = $("btn-print-controls");
+    if (printControls) printControls.addEventListener("click", doPrint);
     window.addEventListener("resize", sizePreview);
     window.addEventListener("beforeprint", () => {
       document.documentElement.style.setProperty("--preview-scale", "1");

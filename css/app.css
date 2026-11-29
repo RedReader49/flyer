@@ -1,0 +1,654 @@
+@font-face {
+  font-family: "League Spartan";
+  src: url("../fonts/LeagueSpartan-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  src: url("../fonts/BarlowCondensed-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  src: url("../fonts/BarlowCondensed-Italic.ttf") format("truetype");
+  font-weight: 400;
+  font-style: italic;
+  font-display: block;
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  src: url("../fonts/BarlowCondensed-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  src: url("../fonts/BarlowCondensed-BoldItalic.ttf") format("truetype");
+  font-weight: 700;
+  font-style: italic;
+  font-display: block;
+}
+
+:root {
+  --red: #d02018;
+  --ink: #111111;
+  --paper: #ffffff;
+  --chrome: #1a1210;
+  --chrome-2: #2a1b18;
+  --line: #3d2a26;
+  --muted: #cbbdb8;
+  --half-w: 11in;
+  --half-h: 8.5in;
+  --poster-w: 11in;
+  --poster-h: 17in;
+  --preview-scale: 0.55;
+  --title-size: 30pt;
+  --body-size: 10pt;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: #ece8e4;
+  color: var(--ink);
+  font-family: "Barlow Condensed", "Segoe UI", sans-serif;
+}
+
+#app {
+  display: flex;
+  height: 100%;
+  min-height: 100vh;
+}
+
+/* ---------- Controls (screen only) ---------- */
+
+#controls {
+  width: 22.5rem;
+  flex: 0 0 22.5rem;
+  background: var(--chrome);
+  color: #f4eeea;
+  overflow: auto;
+  padding: 1.1rem 1.15rem 2rem;
+  border-right: 4px solid var(--red);
+}
+
+.controls-header h1 {
+  font-family: "League Spartan", sans-serif;
+  font-weight: 700;
+  font-size: 1.55rem;
+  letter-spacing: 0.02em;
+  margin: 0 0 0.4rem;
+  text-transform: uppercase;
+}
+
+.local-note {
+  font-size: 0.9rem;
+  color: var(--muted);
+  margin: 0 0 1rem;
+  line-height: 1.3;
+}
+
+#controls section {
+  border-top: 1px solid var(--line);
+  padding: 0.85rem 0 0.4rem;
+}
+
+#controls h2 {
+  font-family: "League Spartan", sans-serif;
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #fff;
+  margin: 0 0 0.55rem;
+}
+
+.hint { color: var(--muted); font-weight: 400; font-size: 0.85em; }
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0.45rem 0 0.25rem;
+  font-size: 0.95rem;
+}
+
+.row {
+  display: flex;
+  gap: 0.4rem;
+  align-items: stretch;
+}
+.row.sizes { gap: 0.75rem; }
+.row.sizes .stack { flex: 1; }
+
+input[type="text"],
+input[type="url"],
+textarea,
+select {
+  width: 100%;
+  background: var(--chrome-2);
+  color: #fff;
+  border: 1px solid #5a403a;
+  border-radius: 2px;
+  padding: 0.4rem 0.5rem;
+  font: inherit;
+  font-size: 0.98rem;
+}
+textarea { resize: vertical; min-height: 8.5rem; line-height: 1.35; }
+input:focus, textarea:focus, select:focus {
+  outline: 2px solid var(--red);
+  outline-offset: 1px;
+}
+
+button {
+  font-family: "League Spartan", sans-serif;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: #4a302c;
+  color: #fff;
+  border: 0;
+  border-radius: 2px;
+  padding: 0.45rem 0.7rem;
+  cursor: pointer;
+}
+button:hover { background: #5c3c36; }
+button.primary, #btn-fetch {
+  background: var(--red);
+}
+button.primary:hover, #btn-fetch:hover { background: #b51b14; }
+#btn-fetch { white-space: nowrap; }
+
+.seg {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.seg label, .check, .qr-target label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  cursor: pointer;
+  font-size: 0.98rem;
+}
+.seg label .hint { margin-left: 0.15rem; }
+.check { margin: 0.35rem 0; }
+.qr-target {
+  border: 1px solid var(--line);
+  margin: 0.4rem 0 0.5rem;
+  padding: 0.4rem 0.6rem 0.5rem;
+}
+.qr-target legend { padding: 0 0.3rem; color: var(--muted); font-size: 0.85rem; }
+
+.status {
+  min-height: 1.2em;
+  font-size: 0.9rem;
+  margin: 0.35rem 0 0.2rem;
+  color: #f0d3b0;
+}
+.status.error { color: #ffb4a8; }
+.status.ok { color: #b8e0b0; }
+
+.image-list { display: flex; flex-direction: column; gap: 0.4rem; }
+.image-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.92rem;
+}
+.image-item img {
+  width: 52px;
+  height: 36px;
+  object-fit: cover;
+  background: #000;
+  border: 1px solid #5a403a;
+}
+
+/* ---------- Workspace ---------- */
+
+#workspace {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background:
+    linear-gradient(180deg, #d2ccc6 0%, #ece8e4 8rem);
+}
+
+#toolbar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.7rem 1rem;
+  background: #f7f4f1;
+  border-bottom: 1px solid #cfc7c1;
+}
+#toolbar .primary { font-size: 0.95rem; padding: 0.55rem 1rem; }
+#page-label { color: #5a4d48; font-size: 0.95rem; }
+.warning {
+  color: #8a1a12;
+  background: #f8e0d8;
+  padding: 0.25rem 0.55rem;
+  font-size: 0.9rem;
+}
+
+#stage {
+  flex: 1;
+  overflow: auto;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 1.25rem;
+}
+
+#sheet-sizer {
+  width: calc(var(--sheet-w, 11in) * var(--preview-scale));
+  height: calc(var(--sheet-h, 8.5in) * var(--preview-scale));
+  position: relative;
+  flex: none;
+}
+
+#sheet {
+  position: absolute;
+  top: 0;
+  left: 0;
+  zoom: var(--preview-scale);
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 12px 40px rgba(40, 20, 16, 0.28);
+  overflow: hidden;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+/* ---------- Letter landscape: two half-sheets ---------- */
+
+.sheet.half-sheet {
+  width: var(--half-w);
+  height: var(--half-h);
+  display: flex;
+  flex-direction: row;
+}
+html.mode-half { --sheet-w: 11in; --sheet-h: 8.5in; }
+
+.half {
+  width: 5.5in;
+  height: 8.5in;
+  padding: 0.22in 0.22in 0.18in;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+}
+.half + .half {
+  border-left: 0.6pt dashed #c8c0ba;
+}
+
+/* ---------- Tabloid portrait: one poster ---------- */
+
+.sheet.poster-sheet {
+  width: var(--poster-w);
+  height: var(--poster-h);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+html.mode-poster { --sheet-w: 11in; --sheet-h: 17in; }
+
+.poster-page {
+  width: 11in;
+  height: 17in;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--paper);
+}
+
+.poster-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0.38in 0.42in 0.22in;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ---------- Banner (photo + headline) ---------- */
+
+.banner {
+  position: relative;
+  overflow: hidden;
+  flex: 0 0 auto;
+  background: var(--red);
+  color: #fff;
+}
+.half .banner.has-photo { height: 1.92in; }
+.half .banner.no-photo { min-height: 1.15in; padding: 0; }
+.poster-page .banner.has-photo { height: 5.15in; }
+.poster-page .banner.no-photo { min-height: 2.4in; }
+
+.banner-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+}
+.banner-shade {
+  display: none;
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(0,0,0,0.40) 0%, rgba(0,0,0,0.50) 40%, rgba(0,0,0,0.88) 100%);
+}
+.banner.has-photo .banner-shade { display: block; }
+
+.banner-text {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 0.12in 0.14in 0.1in;
+}
+.banner.no-photo .banner-text {
+  padding: 0.14in 0.14in 0.12in;
+}
+
+.kicker {
+  font-family: "Barlow Condensed", sans-serif;
+  font-weight: 700;
+  font-size: 9.5pt;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin: 0 0 0.04in;
+  line-height: 1.15;
+  text-shadow: 0 1px 3px rgba(0,0,0,0.85), 0 0 14px rgba(0,0,0,0.55);
+}
+.poster-page .kicker { font-size: 16pt; letter-spacing: 0.12em; }
+
+.headline {
+  font-family: "League Spartan", sans-serif;
+  font-weight: 700;
+  font-size: var(--title-size);
+  line-height: 0.92;
+  letter-spacing: -0.015em;
+  text-transform: uppercase;
+  margin: 0;
+  text-wrap: balance;
+  text-shadow: 0 1px 3px rgba(0,0,0,0.9), 0 0 16px rgba(0,0,0,0.6);
+  overflow: visible;
+}
+.poster-page .headline {
+  font-size: calc(var(--title-size) * 2.05);
+  line-height: 0.9;
+  letter-spacing: -0.02em;
+}
+.banner.no-photo .headline,
+.banner.no-photo .kicker { text-shadow: none; }
+
+.byline {
+  font-family: "Barlow Condensed", sans-serif;
+  font-style: italic;
+  font-size: 9pt;
+  margin: 0.08in 0 0;
+  color: #222;
+}
+.poster-page .byline { font-size: 13pt; }
+
+
+.title-block {
+  flex: 0 0 auto;
+  padding: 0.12in 0 0.02in;
+  color: var(--ink);
+}
+.title-block .kicker {
+  color: var(--red);
+  text-shadow: none;
+  font-size: 9.5pt;
+}
+.title-block .headline {
+  color: var(--ink);
+  text-shadow: none;
+  font-size: var(--title-size);
+  text-transform: uppercase;
+}
+.poster-page .title-block { padding: 0.08in 0 0.04in; }
+.poster-page .title-block .kicker { font-size: 14pt; }
+.poster-page .title-block .headline {
+  font-size: calc(var(--title-size) * 1.85);
+  color: var(--ink);
+}
+.photo-only {
+  position: relative;
+  overflow: hidden;
+  flex: 0 0 auto;
+  background: #111;
+}
+.half .photo-only { height: 1.55in; }
+.poster-page .photo-only { height: 4.4in; }
+.photo-only img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+}
+
+/* ---------- Body ---------- */
+
+.flyer-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  font-family: "Barlow Condensed", sans-serif;
+  font-weight: 400;
+  font-size: var(--body-size);
+  line-height: 1.22;
+  color: #111;
+  padding-top: 0.12in;
+}
+.poster-page .flyer-body {
+  font-size: calc(var(--body-size) * 1.55);
+  line-height: 1.25;
+  padding-top: 0.18in;
+  columns: 1;
+}
+
+.flyer-body p {
+  margin: 0 0 0.42em;
+  orphans: 2;
+  widows: 2;
+}
+.flyer-body p:first-child { font-weight: 700; }
+.flyer-body p:last-child { margin-bottom: 0; }
+.flyer-body strong, .flyer-body b { font-weight: 700; }
+.flyer-body em, .flyer-body i { font-style: italic; }
+.flyer-body ul, .flyer-body ol { margin: 0 0 0.42em; padding-left: 1em; }
+.flyer-body li { margin: 0 0 0.15em; }
+.flyer-body a { color: inherit; text-decoration: none; }
+.flyer-body img.body-photo {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  max-height: 1.6in;
+  object-fit: cover;
+  margin: 0 0 0.35em;
+}
+.poster-page .flyer-body img.body-photo { max-height: 2.6in; }
+
+/* ---------- Footer (half-sheet) ---------- */
+
+.half-footer {
+  flex: 0 0 auto;
+  padding-top: 0.08in;
+}
+.contact-line {
+  font-family: "Barlow Condensed", sans-serif;
+  font-weight: 700;
+  font-size: 10pt;
+  text-align: center;
+  margin: 0 0 0.07in;
+  line-height: 1.2;
+}
+.join-box {
+  border: 3px solid #111;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1in;
+  padding: 0.06in 0.08in;
+  min-height: 0.72in;
+}
+.join-box .join-mark {
+  height: 0.48in;
+  width: auto;
+  flex: 0 0 auto;
+}
+.join-box .join-text {
+  font-family: "League Spartan", sans-serif;
+  font-weight: 700;
+  font-size: 15pt;
+  letter-spacing: 0.01em;
+  text-align: center;
+  flex: 1 1 auto;
+  line-height: 1;
+  text-transform: uppercase;
+}
+.join-box .qr {
+  flex: 0 0 auto;
+  width: 0.58in;
+  height: 0.58in;
+}
+.join-box .qr svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.join-box.no-qr .qr { display: none; }
+.brand-fbn .join-box .join-text { font-size: 12.5pt; }
+
+/* ---------- Footer (poster bar, from the official templates) ---------- */
+
+.poster-bar {
+  flex: 0 0 2.15in;
+  background: var(--red);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.28in 0.42in;
+  gap: 0.3in;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.poster-bar .bar-left {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.1in;
+  min-width: 0;
+  flex: 1;
+}
+.poster-bar .bar-logo {
+  height: 1.15in;
+  width: auto;
+  max-width: 8.2in;
+  object-fit: contain;
+  object-position: left center;
+  display: block;
+}
+.brand-fbn .poster-bar .bar-logo {
+  height: 1.05in;
+  max-width: 8.4in;
+}
+.poster-bar .bar-join {
+  font-family: "League Spartan", sans-serif;
+  font-weight: 700;
+  font-size: 22pt;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1;
+}
+.poster-bar .bar-contact {
+  font-family: "Barlow Condensed", sans-serif;
+  font-weight: 700;
+  font-size: 14pt;
+  letter-spacing: 0.04em;
+}
+.poster-bar .qr {
+  flex: 0 0 1.45in;
+  width: 1.45in;
+  height: 1.45in;
+  background: #fff;
+  padding: 0.08in;
+}
+.poster-bar .qr svg { width: 100%; height: 100%; display: block; }
+.poster-bar.no-qr .qr { display: none; }
+
+/* Empty state */
+.sheet .empty-hint {
+  margin: auto;
+  text-align: center;
+  color: #888;
+  font-size: 14pt;
+  padding: 1in;
+  font-family: "Barlow Condensed", sans-serif;
+}
+
+/* ---------- Print ---------- */
+
+@page { margin: 0; }
+html.mode-half { @page { size: 11in 8.5in; margin: 0; } }
+html.mode-poster { @page { size: 11in 17in; margin: 0; } }
+
+@media print {
+  html, body {
+    width: auto;
+    height: auto;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+  .no-print { display: none !important; }
+  #app, #workspace, #stage, #sheet-sizer {
+    display: block;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    background: #fff;
+    box-shadow: none;
+  }
+  #sheet-sizer {
+    width: auto;
+    height: auto;
+    position: static;
+  }
+  #sheet {
+    position: static;
+    zoom: 1 !important;
+    box-shadow: none !important;
+    overflow: hidden;
+  }
+  .sheet.half-sheet {
+    width: 11in;
+    height: 8.5in;
+  }
+  .sheet.poster-sheet {
+    width: 11in;
+    height: 17in;
+  }
+}

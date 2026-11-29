@@ -1,0 +1,24 @@
+Fonts and libraries bundled with this local app
+
+League Spartan Bold
+  SIL Open Font License 1.1
+  Copyright (c) 2020, The League of Moveable Type
+  https://www.theleagueofmoveabletype.com/league-spartan
+  Bundled from the FRSO logo pack as the headline font.
+
+Barlow Condensed (Regular, Italic, Bold, Bold Italic)
+  SIL Open Font License 1.1
+  Copyright (c) 2017, Jeremy Tribby
+  https://github.com/jpt/barlow
+  License text: fonts/OFL-BarlowCondensed.txt
+  Bundled as the body font (a free condensed stand-in for Futura PT).
+
+qrcode-generator (js/qrcode.js)
+  MIT License
+  Copyright (c) 2009 Kazuhiko Arase
+  License text: js/qrcode-LICENSE.txt
+  Vendored locally. No CDN.
+
+FRSO and Fight Back! News logos
+  From the 2025 FRSO logos pack provided for this project.
+  For local use in this flyer maker only. Do not republish the pack from this folder.

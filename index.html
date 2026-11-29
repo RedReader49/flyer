@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en" class="mode-half">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Flyer Maker</title>
+  <meta name="description" content="Local flyer maker for FRSO statements and Fight Back! News articles.">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" href="assets/frso-square-red.png">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div id="app">
+    <aside id="controls" class="no-print">
+      <header class="controls-header">
+        <h1>Flyer Maker</h1>
+        <p class="local-note">Local only. Nothing is uploaded. The only network call is fetching a frso.org article you ask for.</p>
+      </header>
+
+      <section>
+        <h2>Brand</h2>
+        <div class="seg" role="radiogroup" aria-label="Brand">
+          <label><input type="radio" name="brand" value="frso" checked> FRSO</label>
+          <label><input type="radio" name="brand" value="fbn"> Fight Back! News</label>
+        </div>
+      </section>
+
+      <section>
+        <h2>Page size</h2>
+        <div class="seg" role="radiogroup" aria-label="Page size">
+          <label><input type="radio" name="pageSize" value="half" checked> 8.5×11 <span class="hint">two half-sheets</span></label>
+          <label><input type="radio" name="pageSize" value="poster"> 11×17 <span class="hint">one poster</span></label>
+        </div>
+      </section>
+
+      <section>
+        <h2>Article</h2>
+        <label class="stack" for="article-url">frso.org URL</label>
+        <div class="row">
+          <input type="url" id="article-url" placeholder="https://frso.org/statements/…">
+          <button type="button" id="btn-fetch">Fetch</button>
+        </div>
+        <p id="fetch-status" class="status" role="status"></p>
+        <label class="stack" for="title-input">Title</label>
+        <input type="text" id="title-input" placeholder="Headline">
+        <label class="stack" for="kicker-input">Kicker <span class="hint">small line over the headline</span></label>
+        <input type="text" id="kicker-input" placeholder="FRSO Statement">
+        <label class="stack" for="body-input">Body</label>
+        <textarea id="body-input" rows="10" placeholder="Paste the article text here. For Fight Back! News, auto-fetch is not available — paste the title and body, and optionally upload a photo."></textarea>
+        <label class="stack" for="author-input">Author / date <span class="hint">optional, often hidden on FRSO half-sheets</span></label>
+        <input type="text" id="author-input" placeholder="Byline or date">
+        <label class="check"><input type="checkbox" id="show-byline"> Show author / date on the flyer</label>
+        <label class="check"><input type="checkbox" id="headline-on-photo" checked> Print the headline on the photo</label>
+        <label class="stack" for="photo-upload">Photo</label>
+        <input type="file" id="photo-upload" accept="image/*">
+      </section>
+
+      <section>
+        <h2>Type</h2>
+        <div class="row sizes">
+          <label class="stack" for="title-size">Headline size
+            <select id="title-size"></select>
+          </label>
+          <label class="stack" for="body-size">Body size
+            <select id="body-size"></select>
+          </label>
+        </div>
+      </section>
+
+      <section>
+        <h2>Images</h2>
+        <p class="hint">Uncheck to hide a photo.</p>
+        <div id="image-list" class="image-list"><p class="hint">No images yet.</p></div>
+      </section>
+
+      <section>
+        <h2>Footer</h2>
+        <label class="check"><input type="checkbox" id="hide-urls" checked> Do not include link URLs</label>
+        <label class="check"><input type="checkbox" id="show-qr" checked> Show QR code</label>
+        <fieldset class="qr-target" id="qr-target-wrap">
+          <legend>QR points to</legend>
+          <label><input type="radio" name="qrTarget" value="join" checked> Join / site URL</label>
+          <label><input type="radio" name="qrTarget" value="article"> This article</label>
+        </fieldset>
+        <label class="stack" for="contact-input">Contact or event line <span class="hint">optional</span></label>
+        <input type="text" id="contact-input" placeholder="Meeting Saturday 2pm, library steps">
+      </section>
+    </aside>
+
+    <main id="workspace">
+      <div id="toolbar" class="no-print">
+        <button type="button" id="btn-print" class="primary">Print / Save as PDF</button>
+        <span id="page-label">8.5×11 landscape — two 5.5×8.5 half-sheets</span>
+        <span id="fit-warning" class="warning" hidden></span>
+      </div>
+      <div id="stage">
+        <div id="sheet-sizer">
+          <div id="sheet" class="sheet half-sheet" aria-label="Flyer preview"></div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="js/qrcode.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

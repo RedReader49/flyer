@@ -30,7 +30,8 @@
     brand: "frso",
     pageSize: "half", // "half" | "poster"
     titleSize: 30,
-    bodySize: 10,
+    bodySize: 14, // pt; the fitter may step down to FONT_FLOOR if two sides still aren't enough
+    rotateBack: false,
     hideUrls: true,
     showQr: true,
     qrTarget: "join",
@@ -46,6 +47,10 @@
     headlineOnPhoto: true,
     images: [], // {id, src, alt, kind, show}
   };
+
+  const FONT_FLOOR = 12; // pt: never auto-shrink Letter half-sheet body text below this
+  const POSTER_FLOOR = 13; // pt
+  const layout = { sides: 1, bodyPt: 14, cutOff: false, shrunk: false };
 
   const $ = (id) => document.getElementById(id);
   let renderTimer = null;
@@ -384,6 +389,10 @@
     return `<div class="empty-hint">Paste a frso.org URL and click Fetch, or type a title and body.</div>`;
   }
 
+  function pageWrap(side, label, pageHtml, extraClass) {
+    return `<div class="page-wrap" data-side="${side}"><div class="page-label">${label}</div>${pageHtml}</div>`;
+  }
+
   function render() {
     const htmlRoot = document.documentElement;
     htmlRoot.classList.toggle("mode-half", state.pageSize === "half");
@@ -398,34 +407,33 @@
     const sheet = $("sheet");
     sheet.style.setProperty("--title-size", state.titleSize + "pt");
     sheet.style.setProperty("--body-size", state.bodySize + "pt");
-    document.documentElement.style.setProperty("--title-size", state.titleSize + "pt");
-    document.documentElement.style.setProperty("--body-size", state.bodySize + "pt");
+    htmlRoot.style.setProperty("--title-size", state.titleSize + "pt");
+    htmlRoot.style.setProperty("--body-size", state.bodySize + "pt");
 
     const hasContent = !!(state.title || state.bodyText || state.bodyHtml);
-    const innerBody = hasContent ? bodyMarkup() : "";
     const by = hasContent ? bylineHtml() : "";
 
     if (state.pageSize === "half") {
-      sheet.className = "sheet half-sheet brand-" + state.brand;
+      // The front body starts empty. autoFit() pours the text in and decides
+      // whether it needs a back side.
       const unit = hasContent
-        ? `${bannerHtml(false)}${by}<div class="flyer-body">${innerBody}</div>${halfFooterHtml()}`
+        ? `${bannerHtml(false)}${by}<div class="flyer-body"></div>${halfFooterHtml()}`
         : emptyHint();
-      sheet.innerHTML = renderHalf(unit) + renderHalf(unit);
+      const page = `<div class="sheet-page half-sheet brand-${state.brand}" data-side="front">${renderHalf(unit)}${renderHalf(unit)}</div>`;
+      sheet.innerHTML = pageWrap("front", "Front", page);
     } else {
-      sheet.className = "sheet poster-sheet brand-" + state.brand;
       const unit = hasContent
-        ? `<article class="poster-page">${bannerHtml(true)}${""}<div class="poster-main">${by}<div class="flyer-body">${innerBody}</div></div>${posterBarHtml()}</article>`
+        ? `<article class="poster-page">${bannerHtml(true)}<div class="poster-main">${by}<div class="flyer-body">${bodyMarkup()}</div></div>${posterBarHtml()}</article>`
         : `<article class="poster-page">${emptyHint()}</article>`;
-      // Banner should sit at the top of the poster, outside poster-main padding — fix structure
-      sheet.innerHTML = hasContent
-        ? `<article class="poster-page">${bannerHtml(true)}<div class="poster-main">${by}<div class="flyer-body">${innerBody}</div></div>${posterBarHtml()}</article>`
-        : `<article class="poster-page">${emptyHint()}</article>`;
+      const page = `<div class="sheet-page poster-sheet brand-${state.brand}" data-side="front">${unit}</div>`;
+      sheet.innerHTML = pageWrap("front", "Poster", page);
     }
 
     $("page-label").textContent =
       state.pageSize === "half"
-        ? "8.5×11 landscape — two 5.5×8.5 half-sheets"
+        ? "8.5×11 landscape — two identical 5.5×8.5 half-sheets"
         : "11×17 portrait — one poster";
+    $("rotate-back").closest("section").hidden = state.pageSize !== "half";
 
     scheduleFit();
   }
@@ -450,7 +458,15 @@
           setTimeout(resolve, 8000);
         })
     );
-    const fonts = document.fonts && document.fonts.ready ? document.fonts.ready.catch(() => {}) : Promise.resolve();
+    // Load the faces we measure with (the body is empty until fitting, so nothing has asked for them yet).
+    const fonts = document.fonts && document.fonts.load
+      ? Promise.all([
+          document.fonts.load('700 14pt "Lora"'),
+          document.fonts.load('italic 700 14pt "Lora"'),
+          document.fonts.load('700 14pt "League Spartan"'),
+          document.fonts.load('700 14pt "Barlow Condensed"'),
+        ]).then(() => document.fonts.ready).catch(() => {})
+      : Promise.resolve();
     return Promise.all([fonts, ...imgs]);
   }
 
@@ -458,16 +474,162 @@
     return el.scrollHeight - el.clientHeight > 1 || el.scrollWidth - el.clientWidth > 1;
   }
 
-  function autoFit() {
-    const warning = $("fit-warning");
-    const units = [...$("sheet").querySelectorAll(".half, .poster-page")];
-    if (!units.length) {
-      warning.hidden = true;
-      return;
-    }
+  /* ----- Body text pagination (front -> back) ----- */
 
-    // 1) Shrink headline to fit the banner
-    const headlines = [...$("sheet").querySelectorAll(".headline")];
+  // Sanitized body as a flat list of block elements (loose text gets wrapped in <p>).
+  function bodyBlocks() {
+    const holder = document.createElement("div");
+    holder.innerHTML = bodyMarkup();
+    const out = [];
+    let loose = null;
+    const flush = () => {
+      if (loose && loose.textContent.trim()) out.push(loose);
+      loose = null;
+    };
+    [...holder.childNodes].forEach((n) => {
+      const isBlock = n.nodeType === 1 && /^(P|UL|OL|BLOCKQUOTE|IMG|DIV)$/.test(n.tagName);
+      if (isBlock) {
+        flush();
+        if (n.tagName === "IMG" || n.textContent.trim()) out.push(n);
+      } else if (n.nodeType === 3 || n.nodeType === 1) {
+        if (n.tagName === "BR" && !loose) return;
+        if (!loose) loose = document.createElement("p");
+        loose.appendChild(n);
+      }
+    });
+    flush();
+    return out;
+  }
+
+  function fits(el) {
+    return el.scrollHeight - el.clientHeight <= 1;
+  }
+
+  function wordCount(el) {
+    return (el.textContent.match(/\S+/g) || []).length;
+  }
+
+  // Split a block after its nth word. Inline markup (bold, italic) survives on both sides.
+  function splitAtWord(block, n) {
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    let count = 0;
+    let node;
+    while ((node = walker.nextNode())) {
+      const re = /\S+/g;
+      let m;
+      while ((m = re.exec(node.nodeValue))) {
+        count++;
+        if (count === n) {
+          const off = m.index + m[0].length;
+          const r1 = document.createRange();
+          r1.setStart(block, 0);
+          r1.setEnd(node, off);
+          const r2 = document.createRange();
+          r2.setStart(node, off);
+          r2.setEnd(block, block.childNodes.length);
+          const a = block.cloneNode(false);
+          a.appendChild(r1.cloneContents());
+          const b = block.cloneNode(false);
+          b.appendChild(r2.cloneContents());
+          return [a, b];
+        }
+      }
+    }
+    return null;
+  }
+
+  // Pour blocks into a body box until it is full. Returns the blocks that did not fit.
+  function fillBody(box, blocks) {
+    box.innerHTML = "";
+    for (let i = 0; i < blocks.length; i++) {
+      const el = blocks[i].cloneNode(true);
+      box.appendChild(el);
+      if (fits(box)) continue;
+      box.removeChild(el);
+      const total = wordCount(blocks[i]);
+      const MIN = 4; // keep at least a few words on each side of a break
+      if (blocks[i].tagName !== "IMG" && total >= MIN * 2) {
+        let lo = MIN - 1;
+        let hi = total - MIN;
+        let best = null;
+        while (lo < hi) {
+          const mid = Math.ceil((lo + hi) / 2);
+          const parts = splitAtWord(blocks[i], mid);
+          if (!parts) { hi = mid - 1; continue; }
+          box.appendChild(parts[0]);
+          const ok = fits(box);
+          box.removeChild(parts[0]);
+          if (ok) { lo = mid; best = parts; } else { hi = mid - 1; }
+        }
+        if (lo >= MIN) {
+          const parts = splitAtWord(blocks[i], lo);
+          if (parts) {
+            box.appendChild(parts[0]);
+            return [parts[1], ...blocks.slice(i + 1)];
+          }
+        }
+      }
+      return blocks.slice(i);
+    }
+    return [];
+  }
+
+  function backHeadHtml() {
+    const kicker = escapeHtml(state.kicker || brand().kicker);
+    const title = escapeHtml(state.title || "Untitled");
+    return `<div class="back-head"><div class="kicker">${kicker} · Continued from the front</div><div class="back-title">${title}</div></div>`;
+  }
+
+  function backPageHtml() {
+    const unit = `${backHeadHtml()}<div class="flyer-body"></div>${halfFooterHtml()}`;
+    return `<div class="sheet-page half-sheet brand-${state.brand}" data-side="back">${renderHalf(unit)}${renderHalf(unit)}</div>`;
+  }
+
+  function removeBackPage() {
+    $("sheet").querySelectorAll('.page-wrap[data-side="back"]').forEach((n) => n.remove());
+  }
+
+  // Try to lay the text out at one body size. Returns { ok, sides, lost }.
+  function paginate(blocks, size) {
+    const sheet = $("sheet");
+    removeBackPage();
+    const frontPage = sheet.querySelector('.sheet-page[data-side="front"]');
+    const front = frontPage.querySelector(".half");
+    front.querySelectorAll(".continues").forEach((n) => n.remove());
+    const fbody = front.querySelector(".flyer-body");
+    fbody.style.fontSize = size + "pt";
+    fbody.style.lineHeight = "";
+
+    let rest = fillBody(fbody, blocks);
+    if (rest.length) {
+      // Reserve a line for "Continued on the back", then refill.
+      const note = document.createElement("div");
+      note.className = "continues";
+      note.textContent = "Continued on the back — turn over";
+      fbody.insertAdjacentElement("afterend", note);
+      rest = fillBody(fbody, blocks);
+    }
+    if (!rest.length) return { ok: true, sides: 1, lost: 0 };
+
+    sheet.insertAdjacentHTML("beforeend", pageWrap("back", "Back", backPageHtml()));
+    const backPage = sheet.querySelector('.sheet-page[data-side="back"]');
+    const bbody = backPage.querySelector(".half .flyer-body");
+    bbody.style.fontSize = size + "pt";
+    const rest2 = fillBody(bbody, rest);
+    return { ok: rest2.length === 0, sides: 2, lost: rest2.length };
+  }
+
+  // Both halves of a page are identical copies; fit the first, then copy it across.
+  function syncTwins() {
+    $("sheet").querySelectorAll(".sheet-page.half-sheet").forEach((pg) => {
+      const halves = pg.querySelectorAll(".half");
+      if (halves.length === 2) halves[1].innerHTML = halves[0].innerHTML;
+    });
+  }
+
+  function fitHeadlines() {
+    const sheet = $("sheet");
+    const headlines = [...sheet.querySelectorAll(".sheet-page[data-side='front'] .headline")];
     const titleFloor = state.pageSize === "poster" ? 16 : 11;
     headlines.forEach((h) => {
       const banner = h.closest(".banner");
@@ -499,46 +661,139 @@
       }
       h.style.overflow = prevOverflow;
     });
+  }
 
-    // 2) Shrink body to fit the remaining column
-    const bodies = [...$("sheet").querySelectorAll(".flyer-body")];
-    const scale = state.pageSize === "poster" ? 1.55 : 1;
-    let size = state.bodySize * scale;
-    const floor = 7 * scale;
-    bodies.forEach((b) => {
-      b.style.fontSize = size + "pt";
-    });
+  function fitPoster() {
+    const sheet = $("sheet");
+    const bodies = [...sheet.querySelectorAll(".flyer-body")];
+    const units = [...sheet.querySelectorAll(".poster-page")];
+    const scale = 1.55;
+    const start = state.bodySize * scale;
+    const floor = Math.min(POSTER_FLOOR, start);
+    let size = start;
+    bodies.forEach((b) => { b.style.fontSize = size + "pt"; });
+    const stillOverflows = () => units.some((u) => overflowing(u)) || bodies.some((b) => overflowing(b));
     let guard = 0;
-    const stillOverflows = () =>
-      units.some((u) => overflowing(u)) || bodies.some((b) => overflowing(b));
     while (guard++ < 80 && size > floor && stillOverflows()) {
       size -= 0.25;
-      bodies.forEach((b) => {
-        b.style.fontSize = size + "pt";
-        // tighten leading slightly as we shrink
-        const t = (size - floor) / (state.bodySize * scale - floor + 0.01);
-        b.style.lineHeight = String(1.12 + 0.1 * Math.max(0, t));
-      });
+      bodies.forEach((b) => { b.style.fontSize = size + "pt"; });
+    }
+    layout.sides = 1;
+    layout.bodyPt = size / scale;
+    layout.cutOff = stillOverflows();
+    layout.shrunk = size + 0.05 < start;
+  }
+
+  function fitHalf() {
+    const blocks = bodyBlocks();
+    const floor = Math.min(state.bodySize, FONT_FLOOR);
+    let size = state.bodySize;
+    let res;
+    for (;;) {
+      res = paginate(blocks, size);
+      if (res.ok || size <= floor) break;
+      size = Math.max(floor, size - 0.5);
+    }
+    layout.sides = res.sides;
+    layout.bodyPt = size;
+    layout.cutOff = !res.ok;
+    layout.shrunk = size + 0.05 < state.bodySize;
+  }
+
+  function autoFit() {
+    const sheet = $("sheet");
+    if (!sheet.querySelector(".half, .poster-page")) return;
+    layout.sides = 1;
+    layout.cutOff = false;
+    layout.shrunk = false;
+    const hasContent = !!(state.title || state.bodyText || state.bodyHtml);
+
+    removeBackPage();
+    fitHeadlines();
+    if (state.pageSize === "poster") {
+      if (hasContent) fitPoster();
+    } else if (hasContent) {
+      fitHalf();
+    }
+    syncTwins();
+    updateSidesUi();
+    buildPrintRoot();
+  }
+
+  function updateSidesUi() {
+    const sheet = $("sheet");
+    const warning = $("fit-warning");
+    const badge = $("sides-badge");
+    const tip = $("print-tip");
+    const two = layout.sides === 2;
+    const poster = state.pageSize === "poster";
+
+    sheet.querySelectorAll(".page-wrap").forEach((w) => {
+      const side = w.getAttribute("data-side");
+      const label = w.querySelector(".page-label");
+      let main;
+      let note = "";
+      if (poster) {
+        main = "Poster — page 1 of 1";
+      } else if (two) {
+        main = side === "back" ? "Back — page 2 of 2" : "Front — page 1 of 2";
+        if (side === "back" && state.rotateBack) note = "turned 180° for your printer";
+      } else {
+        main = "Page 1 of 1 — single-sided";
+      }
+      label.innerHTML = escapeHtml(main) + (note ? ` <span class="page-note">${escapeHtml(note)}</span>` : "");
+      const pg = w.querySelector(".sheet-page");
+      pg.classList.toggle("rot", side === "back" && state.rotateBack);
+    });
+
+    // Preview size: one labelled page, or two stacked.
+    const n = sheet.querySelectorAll(".page-wrap").length || 1;
+    const one = poster ? 17.4 : 8.9;
+    document.documentElement.style.setProperty("--sheet-h", (n * one + (n - 1) * 0.3) + "in");
+
+    badge.textContent = poster ? "1 page · poster" : two ? "2 pages · double-sided" : "1 page · single-sided";
+    badge.classList.toggle("two", two);
+    if (poster) {
+      tip.textContent = "Print on 11×17 (Tabloid) paper. Set the paper size to Tabloid in the print dialog.";
+    } else if (two) {
+      tip.textContent = "Print 2 pages, double-sided, flip on the SHORT edge (Letter, landscape). Cut on the dashed line: each half-sheet has the front on one side and the back on the other. Backs upside down? Tick “turn the back page 180°” under Two-sided printing.";
+    } else {
+      tip.textContent = "Prints 1 page, single-sided. Cut on the dashed line to get two flyers.";
     }
 
-    if (stillOverflows()) {
+    if (layout.cutOff) {
       warning.hidden = false;
-      warning.textContent = "Text doesn’t fit at the smallest size. Shorten the body, hide the photo, or use 11×17.";
-    } else if (size + 0.05 < state.bodySize * scale) {
+      warning.textContent = poster
+        ? "Text doesn’t fit at the smallest size. Shorten the body or hide the photo."
+        : "Too long for the front and back at " + layout.bodyPt.toFixed(1) + " pt: some text is cut off. Shorten the body, hide the photo, or use 11×17.";
+    } else if (layout.shrunk) {
       warning.hidden = false;
-      warning.textContent = "Body shrunk to " + (size / scale).toFixed(1) + " pt so it fits on the page.";
+      warning.textContent = "Body size reduced to " + layout.bodyPt.toFixed(1) + " pt so it fits" + (poster ? "." : two ? " on the front and back." : " on one side.");
     } else {
       warning.hidden = true;
       warning.textContent = "";
     }
   }
 
+  // Copy the finished pages into the print-only area. Ctrl+P and the button both print this.
+  function buildPrintRoot() {
+    const root = $("print-root");
+    if (!root) return;
+    root.innerHTML = "";
+    $("sheet").querySelectorAll(".sheet-page").forEach((pg) => {
+      const wrap = document.createElement("div");
+      wrap.className = "print-page " + (state.pageSize === "poster" ? "poster " : "") + pg.getAttribute("data-side");
+      wrap.appendChild(pg.cloneNode(true));
+      root.appendChild(wrap);
+    });
+  }
+
   function sizePreview() {
     const stage = $("stage");
     const sizer = $("sheet-sizer");
     if (!stage || !sizer) return;
-    const w = state.pageSize === "poster" ? 11 : 11;
-    const h = state.pageSize === "poster" ? 17 : 8.5;
+    const w = 11;
+    const h = state.pageSize === "poster" ? 17.4 : 8.9; // one labelled page
     const pad = 24;
     const availW = Math.max(200, stage.clientWidth - pad);
     const availH = Math.max(200, stage.clientHeight - pad);
@@ -590,6 +845,7 @@
     state.byline = $("author-input").value;
     state.showByline = $("show-byline").checked;
     state.headlineOnPhoto = $("headline-on-photo").checked;
+    state.rotateBack = $("rotate-back").checked;
     $("qr-target-wrap").hidden = !state.showQr;
     if (bodyTouched) {
       state.bodyText = $("body-input").value;
@@ -611,6 +867,7 @@
     $("author-input").value = state.byline;
     $("show-byline").checked = state.showByline;
     $("headline-on-photo").checked = state.headlineOnPhoto;
+    $("rotate-back").checked = state.rotateBack;
     if (!bodyTouched) $("body-input").value = state.bodyText;
     $("qr-target-wrap").hidden = !state.showQr;
   }
@@ -723,11 +980,11 @@
       if (n === 30) o.selected = true;
       title.appendChild(o);
     }
-    for (let n = 9; n <= 16; n++) {
+    for (let n = 11; n <= 20; n++) {
       const o = document.createElement("option");
       o.value = String(n);
       o.textContent = String(n);
-      if (n === 10) o.selected = true;
+      if (n === 14) o.selected = true;
       body.appendChild(o);
     }
   }
@@ -755,15 +1012,17 @@
       }
     });
     $("photo-upload").addEventListener("change", onUpload);
-    const doPrint = () => window.print();
+    const doPrint = () => {
+      buildPrintRoot();
+      if (layout.cutOff && !window.confirm("Some text is cut off and will not print. Print anyway?")) return;
+      window.print();
+    };
     $("btn-print").addEventListener("click", doPrint);
     const printControls = $("btn-print-controls");
     if (printControls) printControls.addEventListener("click", doPrint);
     window.addEventListener("resize", sizePreview);
-    window.addEventListener("beforeprint", () => {
-      document.documentElement.style.setProperty("--preview-scale", "1");
-    });
-    window.addEventListener("afterprint", sizePreview);
+    // Ctrl+P, the menu and the button all print the same print-only pages.
+    window.addEventListener("beforeprint", buildPrintRoot);
 
     if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
       navigator.serviceWorker.register("sw.js").catch(() => {});
@@ -783,6 +1042,7 @@
     autoFit,
     waitForAssets,
     sizePreview,
+    getLayout: () => ({ ...layout }),
     loadManual(data) {
       bodyTouched = false;
       if (data.brand) state.brand = data.brand;
@@ -799,6 +1059,8 @@
       if (data.images) state.images = data.images;
       if (data.contact != null) state.contact = data.contact;
       if (data.headlineOnPhoto != null) state.headlineOnPhoto = data.headlineOnPhoto;
+      if (data.bodySize) state.bodySize = data.bodySize;
+      if (data.rotateBack != null) state.rotateBack = data.rotateBack;
       syncFormFromState();
       renderImageList();
       render();

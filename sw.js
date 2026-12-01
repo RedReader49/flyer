@@ -1,5 +1,5 @@
 /* App-shell cache only. Article fetches and remote images go to the network. */
-const CACHE = "flyer-maker-v2";
+const CACHE = "flyer-maker-v3";
 const SHELL = [
   "./",
   "./index.html",
@@ -12,6 +12,8 @@ const SHELL = [
   "./fonts/BarlowCondensed-Bold.ttf",
   "./fonts/BarlowCondensed-Italic.ttf",
   "./fonts/BarlowCondensed-BoldItalic.ttf",
+  "./fonts/Lora-Variable.woff2",
+  "./fonts/Lora-Italic-Variable.woff2",
   "./assets/frso-logo-red-right.png",
   "./assets/frso-logo-white-right.png",
   "./assets/frso-logo-black-right.png",

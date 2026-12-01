@@ -33,6 +33,20 @@
   font-style: italic;
   font-display: block;
 }
+@font-face {
+  font-family: "Lora";
+  src: url("../fonts/Lora-Variable.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Lora";
+  src: url("../fonts/Lora-Italic-Variable.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: italic;
+  font-display: block;
+}
 
 :root {
   --red: #d02018;
@@ -48,7 +62,8 @@
   --poster-h: 17in;
   --preview-scale: 0.55;
   --title-size: 30pt;
-  --body-size: 10pt;
+  --body-size: 14pt;
+  --serif: "Lora", Georgia, "Times New Roman", serif;
 }
 
 * { box-sizing: border-box; }
@@ -233,6 +248,26 @@ button.primary:hover, #btn-fetch:hover { background: #b51b14; }
 }
 #toolbar .primary { font-size: 0.95rem; padding: 0.55rem 1rem; }
 #page-label { color: #5a4d48; font-size: 0.95rem; }
+.badge {
+  font-family: "League Spartan", sans-serif;
+  font-weight: 700;
+  font-size: 0.82rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 0.28rem 0.6rem;
+  background: #1a1210;
+  color: #fff;
+  border-radius: 2px;
+}
+.badge.two { background: var(--red); }
+#print-tip {
+  flex: 1 1 100%;
+  margin: 0;
+  color: #1a1210;
+  font-size: 1rem;
+  line-height: 1.35;
+}
+#print-tip:empty { display: none; }
 .warning {
   color: #8a1a12;
   background: #f8e0d8;
@@ -261,6 +296,37 @@ button.primary:hover, #btn-fetch:hover { background: #b51b14; }
   top: 0;
   left: 0;
   zoom: var(--preview-scale);
+  display: flex;
+  flex-direction: column;
+  gap: 0.3in;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+/* One labelled page in the on-screen preview. */
+.page-wrap { display: flex; flex-direction: column; gap: 0.08in; }
+.page-label {
+  height: 0.32in;
+  display: flex;
+  align-items: baseline;
+  gap: 0.15in;
+  font-family: "League Spartan", sans-serif;
+  font-weight: 700;
+  font-size: 15pt;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #3a2d29;
+  white-space: nowrap;
+}
+.page-label .page-note {
+  font-family: var(--serif);
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12pt;
+  color: #5a4d48;
+}
+
+.sheet-page {
   background: var(--paper);
   color: var(--ink);
   box-shadow: 0 12px 40px rgba(40, 20, 16, 0.28);
@@ -268,16 +334,17 @@ button.primary:hover, #btn-fetch:hover { background: #b51b14; }
   print-color-adjust: exact;
   -webkit-print-color-adjust: exact;
 }
+.sheet-page.rot { transform: rotate(180deg); }
 
 /* ---------- Letter landscape: two half-sheets ---------- */
 
-.sheet.half-sheet {
+.sheet-page.half-sheet {
   width: var(--half-w);
   height: var(--half-h);
   display: flex;
   flex-direction: row;
 }
-html.mode-half { --sheet-w: 11in; --sheet-h: 8.5in; }
+html.mode-half { --sheet-w: 11in; --sheet-h: 8.9in; }
 
 .half {
   width: 5.5in;
@@ -288,20 +355,27 @@ html.mode-half { --sheet-w: 11in; --sheet-h: 8.5in; }
   overflow: hidden;
   position: relative;
 }
-.half + .half {
+/* Cut line: drawn over the left edge so both halves lay out identically. */
+.half + .half::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
   border-left: 0.6pt dashed #c8c0ba;
+  pointer-events: none;
 }
 
 /* ---------- Tabloid portrait: one poster ---------- */
 
-.sheet.poster-sheet {
+.sheet-page.poster-sheet {
   width: var(--poster-w);
   height: var(--poster-h);
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
-html.mode-poster { --sheet-w: 11in; --sheet-h: 17in; }
+html.mode-poster { --sheet-w: 11in; --sheet-h: 17.4in; }
 
 .poster-page {
   width: 11in;
@@ -369,7 +443,7 @@ html.mode-poster { --sheet-w: 11in; --sheet-h: 17in; }
 .kicker {
   font-family: "Barlow Condensed", sans-serif;
   font-weight: 700;
-  font-size: 9.5pt;
+  font-size: 12pt;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   margin: 0 0 0.04in;
@@ -399,13 +473,14 @@ html.mode-poster { --sheet-w: 11in; --sheet-h: 17in; }
 .banner.no-photo .kicker { text-shadow: none; }
 
 .byline {
-  font-family: "Barlow Condensed", sans-serif;
+  font-family: var(--serif);
+  font-weight: 700;
   font-style: italic;
-  font-size: 9pt;
+  font-size: 12pt;
   margin: 0.08in 0 0;
-  color: #222;
+  color: #000;
 }
-.poster-page .byline { font-size: 13pt; }
+.poster-page .byline { font-size: 16pt; }
 
 
 .title-block {
@@ -416,7 +491,7 @@ html.mode-poster { --sheet-w: 11in; --sheet-h: 17in; }
 .title-block .kicker {
   color: var(--red);
   text-shadow: none;
-  font-size: 9.5pt;
+  font-size: 12pt;
 }
 .title-block .headline {
   color: var(--ink);
@@ -425,7 +500,7 @@ html.mode-poster { --sheet-w: 11in; --sheet-h: 17in; }
   text-transform: uppercase;
 }
 .poster-page .title-block { padding: 0.08in 0 0.04in; }
-.poster-page .title-block .kicker { font-size: 14pt; }
+.poster-page .title-block .kicker { font-size: 16pt; }
 .poster-page .title-block .headline {
   font-size: calc(var(--title-size) * 1.85);
   color: var(--ink);
@@ -452,26 +527,25 @@ html.mode-poster { --sheet-w: 11in; --sheet-h: 17in; }
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
-  font-family: "Barlow Condensed", sans-serif;
-  font-weight: 400;
+  font-family: var(--serif);
+  font-weight: 700;
   font-size: var(--body-size);
-  line-height: 1.22;
-  color: #111;
-  padding-top: 0.12in;
+  line-height: 1.38;
+  color: #000;
+  padding-top: 0.14in;
 }
 .poster-page .flyer-body {
   font-size: calc(var(--body-size) * 1.55);
-  line-height: 1.25;
+  line-height: 1.34;
   padding-top: 0.18in;
   columns: 1;
 }
 
 .flyer-body p {
-  margin: 0 0 0.42em;
+  margin: 0 0 0.6em;
   orphans: 2;
   widows: 2;
 }
-.flyer-body p:first-child { font-weight: 700; }
 .flyer-body p:last-child { margin-bottom: 0; }
 .flyer-body strong, .flyer-body b { font-weight: 700; }
 .flyer-body em, .flyer-body i { font-style: italic; }
@@ -488,6 +562,42 @@ html.mode-poster { --sheet-w: 11in; --sheet-h: 17in; }
 }
 .poster-page .flyer-body img.body-photo { max-height: 2.6in; }
 
+/* ---------- Front / back continuation ---------- */
+
+.continues {
+  flex: 0 0 auto;
+  padding-top: 0.05in;
+  font-family: var(--serif);
+  font-weight: 700;
+  font-style: italic;
+  font-size: 12pt;
+  line-height: 1.2;
+  text-align: right;
+  color: #000;
+}
+.back-head {
+  flex: 0 0 auto;
+  background: var(--red);
+  color: #fff;
+  padding: 0.1in 0.14in 0.11in;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.back-head .kicker { margin: 0 0 0.03in; text-shadow: none; }
+.back-title {
+  font-family: "League Spartan", sans-serif;
+  font-weight: 700;
+  font-size: 15pt;
+  line-height: 1;
+  letter-spacing: -0.005em;
+  text-transform: uppercase;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
 /* ---------- Footer (half-sheet) ---------- */
 
 .half-footer {
@@ -495,9 +605,9 @@ html.mode-poster { --sheet-w: 11in; --sheet-h: 17in; }
   padding-top: 0.08in;
 }
 .contact-line {
-  font-family: "Barlow Condensed", sans-serif;
+  font-family: var(--serif);
   font-weight: 700;
-  font-size: 10pt;
+  font-size: 12pt;
   text-align: center;
   margin: 0 0 0.07in;
   line-height: 1.2;
@@ -582,7 +692,7 @@ html.mode-poster { --sheet-w: 11in; --sheet-h: 17in; }
   line-height: 1;
 }
 .poster-bar .bar-contact {
-  font-family: "Barlow Condensed", sans-serif;
+  font-family: var(--serif);
   font-weight: 700;
   font-size: 14pt;
   letter-spacing: 0.04em;
@@ -598,7 +708,7 @@ html.mode-poster { --sheet-w: 11in; --sheet-h: 17in; }
 .poster-bar.no-qr .qr { display: none; }
 
 /* Empty state */
-.sheet .empty-hint {
+.sheet-page .empty-hint {
   margin: auto;
   text-align: center;
   color: #888;
@@ -607,50 +717,56 @@ html.mode-poster { --sheet-w: 11in; --sheet-h: 17in; }
   font-family: "Barlow Condensed", sans-serif;
 }
 
-/* ---------- Print ---------- */
+/* ---------- Print ----------
+   Screen UI is hidden entirely when printing. Only #print-root is printed. It
+   is a plain stack of fixed-size pages (one 11in x 8.5in Letter-landscape page
+   per side, or one 11in x 17in poster page), each one pixel shorter than the
+   paper so rounding can never push a second page. The @page size itself is set
+   from app.js to match the current page size. */
 
 @page { margin: 0; }
-html.mode-half { @page { size: 11in 8.5in; margin: 0; } }
-html.mode-poster { @page { size: 11in 17in; margin: 0; } }
+
+#print-root { display: none; }
 
 @media print {
   html, body {
-    width: auto;
-    height: auto;
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
     margin: 0 !important;
     padding: 0 !important;
+    overflow: visible !important;
     background: #fff !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
   }
-  .no-print { display: none !important; }
-  #app, #workspace, #stage, #sheet-sizer {
+  #app, .no-print { display: none !important; }
+  #print-root { display: block !important; margin: 0; padding: 0; }
+  .print-page {
     display: block;
-    width: auto;
-    height: auto;
+    position: relative;
+    width: 11in;
+    height: calc(8.5in - 1px);
     margin: 0;
     padding: 0;
-    overflow: visible;
-    background: #fff;
-    box-shadow: none;
-  }
-  #sheet-sizer {
-    width: auto;
-    height: auto;
-    position: static;
-  }
-  #sheet {
-    position: static;
-    zoom: 1 !important;
-    box-shadow: none !important;
     overflow: hidden;
+    background: #fff;
+    break-inside: avoid;
+    break-after: page;
+    page-break-after: always;
   }
-  .sheet.half-sheet {
-    width: 11in;
-    height: 8.5in;
+  .print-page.poster { height: calc(17in - 1px); }
+  .print-page:last-child {
+    break-after: auto;
+    page-break-after: auto;
   }
-  .sheet.poster-sheet {
-    width: 11in;
-    height: 17in;
+  .print-page .sheet-page {
+    box-shadow: none !important;
+    zoom: 1 !important;
   }
+  .print-page .sheet-page.half-sheet { width: 11in; height: calc(8.5in - 1px); }
+  .print-page .half { height: calc(8.5in - 1px); }
+  .print-page .sheet-page.poster-sheet { width: 11in; height: calc(17in - 1px); }
 }
 
 /* ---------- Narrow screens (phones, small tablets) ---------- */

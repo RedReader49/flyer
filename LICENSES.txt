@@ -11,7 +11,14 @@ Barlow Condensed (Regular, Italic, Bold, Bold Italic)
   Copyright (c) 2017, Jeremy Tribby
   https://github.com/jpt/barlow
   License text: fonts/OFL-BarlowCondensed.txt
-  Bundled as the body font (a free condensed stand-in for Futura PT).
+  Bundled for small labels (a free condensed stand-in for Futura PT).
+
+Lora (variable, Roman and Italic; fonts/Lora-Variable.woff2, fonts/Lora-Italic-Variable.woff2)
+  SIL Open Font License 1.1
+  Copyright 2011 The Lora Project Authors (https://github.com/cyrealtype/Lora-Cyrillic), with Reserved Font Name "Lora".
+  License text: fonts/OFL-Lora.txt
+  Bundled as the body font (Bold) for large-print readability. Converted from TTF to
+  WOFF2 only (no subsetting or other changes to the font data). Served locally, never from a CDN.
 
 qrcode-generator (js/qrcode.js)
   MIT License

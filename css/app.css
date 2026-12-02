@@ -949,19 +949,23 @@ html.mode-booklet { --sheet-w: 5.5in; }
   line-height: 1.2;
 }
 
-.print-page .booklet-sheet { width: 11in; height: calc(8.5in - 1px); }
-.print-page .booklet-sheet .half { height: calc(8.5in - 1px); }
-
 .badge.booklet { background: var(--red); }
 
 /* ---------- Print ----------
-   Screen UI is hidden entirely when printing. Only #print-root is printed. It
-   is a plain stack of fixed-size pages (one 11in x 8.5in Letter-landscape page
-   per side, or one 11in x 17in poster page), each one pixel shorter than the
-   paper so rounding can never push a second page. The @page size itself is set
-   from app.js to match the current page size. */
+   Mobile browsers (especially iOS Safari) ignore @page { margin: 0 } and
+   apply their own ~0.25in–0.5in hardware margins. A fixed 8.5in-tall box
+   then cannot fit in the printable area, and the bottom slice is pushed
+   onto an extra wasted page.
 
-@page { margin: 0; }
+   Each .print-page is therefore sized to the worst-case printable area
+   of a Letter landscape sheet with 0.5in margins on every side (10in by
+   7.5in), and the 11in x 8.5in design is zoomed down to match. zoom
+   shrinks layout size, not just the visual (unlike transform: scale).
+   overflow: hidden + break-inside: avoid keep any leftover from starting
+   a new sheet. Engines that honor @page margin: 0.5in also get even
+   margins around the scaled sheet. */
+
+@page { margin: 0.5in; }
 
 #print-root { display: none; }
 
@@ -970,6 +974,7 @@ html.mode-booklet { --sheet-w: 5.5in; }
     width: auto !important;
     height: auto !important;
     min-height: 0 !important;
+    max-height: none !important;
     margin: 0 !important;
     padding: 0 !important;
     overflow: visible !important;
@@ -978,39 +983,73 @@ html.mode-booklet { --sheet-w: 5.5in; }
     -webkit-print-color-adjust: exact;
   }
   #app, .no-print { display: none !important; }
-  #print-root { display: block !important; margin: 0; padding: 0; }
+  #print-root {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: auto !important;
+    height: auto !important;
+    background: #fff !important;
+  }
   .print-page {
     display: block;
     position: relative;
-    width: 11in;
-    height: calc(8.5in - 1px);
-    margin: 0;
-    padding: 0;
-    overflow: hidden;
+    box-sizing: border-box !important;
+    /* 11in x 8.5in minus 0.5in margins on each side, minus 1px so
+       rounding cannot start a spillover slice page. */
+    width: 10in !important;
+    height: calc(7.5in - 1px) !important;
+    max-width: 10in !important;
+    max-height: calc(7.5in - 1px) !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
     background: #fff;
     break-inside: avoid;
+    page-break-inside: avoid;
     break-after: page;
     page-break-after: always;
   }
-  .print-page.poster { height: calc(17in - 1px); }
+  .print-page.poster {
+    width: 10in !important;
+    height: calc(16in - 1px) !important;
+    max-width: 10in !important;
+    max-height: calc(16in - 1px) !important;
+  }
   .print-page:last-child {
     break-after: auto;
     page-break-after: auto;
   }
   .print-page .sheet-page {
     box-shadow: none !important;
-    zoom: 1 !important;
+    box-sizing: border-box !important;
   }
-  .print-page .sheet-page.half-sheet { width: 11in; height: calc(8.5in - 1px); }
-  .print-page .half { height: calc(8.5in - 1px); }
-  .print-page .sheet-page.poster-sheet { width: 11in; height: calc(17in - 1px); }
+  .print-page .sheet-page.half-sheet,
+  .print-page .sheet-page.booklet-sheet {
+    width: 11in !important;
+    height: 8.5in !important;
+    zoom: calc((7.5in - 1px) / 8.5in);
+  }
+  .print-page .half {
+    width: 5.5in !important;
+    height: 8.5in !important;
+    max-height: none;
+  }
+  .print-page.poster .sheet-page,
+  .print-page .sheet-page.poster-sheet {
+    width: 11in !important;
+    height: 17in !important;
+    zoom: calc(10 / 11);
+  }
 }
 
-/* ---------- Narrow screens (phones, small tablets) ---------- */
+/* ---------- Narrow screens (phones, small tablets) ----------
+   Screen-only: must not apply while printing, or phone viewport
+   min-heights can leak into the print document. */
 
 .mobile-print { display: none; }
 
-@media (max-width: 52rem) {
+@media screen and (max-width: 52rem) {
   html, body {
     height: auto;
     min-height: 100%;

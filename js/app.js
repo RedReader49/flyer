@@ -684,7 +684,7 @@
 
     const pageStyle = $("page-style") || document.head.appendChild(Object.assign(document.createElement("style"), { id: "page-style" }));
     const size = state.pageSize === "poster" ? "11in 17in" : "11in 8.5in";
-    pageStyle.textContent = `@page { size: ${size}; margin: 0; }`;
+    pageStyle.textContent = `@page { size: ${size}; margin: 0.5in; }`;
 
     const sheet = $("sheet");
     sheet.style.setProperty("--title-size", state.titleSize + "pt");

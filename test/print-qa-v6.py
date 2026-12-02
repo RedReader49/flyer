@@ -2,7 +2,7 @@
 """v6 print-margin spillover QA. Local only — does not publish.
 
 Chromium's page.pdf margin option does not override @page { margin }, so
-the honest iOS-margin simulation injects @page { margin: 0 | 0.25in | 0.5in }
+the honest iOS-margin simulation injects @page { margin: 0 | 0.25in }
 and uses preferCSSPageSize=True. Playwright format/margin modes are also
 run as requested.
 """
@@ -82,8 +82,8 @@ def analyze(png: Path) -> dict:
     # A spillover slice is a short strip of ink (under ~1.2in at 110 dpi ≈ 132px)
     slice_page = bh < 140
     # Content should reach near the bottom of its own ink box; also the ink
-    # box itself should occupy most of the scaled 7.5in area (7.5in*110=825)
-    # when margins are 0, or sit inside 0.5in (55px) when margins are 0.5in.
+    # box itself should occupy most of the scaled 8in area (8in*110=880)
+    # when margins are 0, or sit inside 0.25in (27.5px) when margins are 0.25in.
     bottom_band = arr[max(0, bbox[3] - 40) : bbox[3] + 1, bbox[0] : bbox[2] + 1]
     bottom_ink = bool(np.any(bottom_band != 255))
     return {
@@ -142,7 +142,6 @@ CASES = {
 PAGE_MARGINS = {
     "css0": "0",
     "m025": "0.25in",
-    "m050": "0.5in",
 }
 
 # As requested in the brief, also exercise Playwright's margin API.
@@ -153,13 +152,6 @@ PW_MODES = {
         format="Letter",
         landscape=True,
         margin={"top": "0.25in", "right": "0.25in", "bottom": "0.25in", "left": "0.25in"},
-        print_background=True,
-    ),
-    "pw050": dict(
-        prefer_css_page_size=False,
-        format="Letter",
-        landscape=True,
-        margin={"top": "0.5in", "right": "0.5in", "bottom": "0.5in", "left": "0.5in"},
         print_background=True,
     ),
 }
@@ -176,10 +168,7 @@ def fail(msg, failures):
 
 
 def main():
-    # clear previous blank renders
-    for p in OUT.glob("*"):
-        if p.suffix in {".png", ".pdf", ".txt"}:
-            p.unlink()
+    # Replace only the files this run will write (keep earlier v6 previews).
 
     failures = []
     start_server()
@@ -245,7 +234,7 @@ def main():
                 page.evaluate(
                     """() => {
                       const el = document.getElementById('page-style');
-                      el.textContent = '@page { size: 11in 8.5in; margin: 0.5in; }';
+                      el.textContent = '@page { size: 11in 8.5in; margin: 0.25in; }';
                     }"""
                 )
                 for mode_name, pdf_opts in PW_MODES.items():

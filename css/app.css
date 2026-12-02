@@ -365,6 +365,17 @@ html.mode-half { --sheet-w: 11in; --sheet-h: 8.9in; }
   border-left: 0.6pt dashed #c8c0ba;
   pointer-events: none;
 }
+/* Booklet: a short fold tick at the top and bottom of the spine, not a cut line. */
+.booklet-sheet .half + .half::before {
+  border-left: none;
+  width: 0.7pt;
+  left: -0.35pt;
+  top: 0;
+  bottom: 0;
+  background:
+    linear-gradient(#9a8f88, #9a8f88) top / 0.7pt 0.28in no-repeat,
+    linear-gradient(#9a8f88, #9a8f88) bottom / 0.7pt 0.28in no-repeat;
+}
 
 /* ---------- Tabloid portrait: one poster ---------- */
 
@@ -716,6 +727,132 @@ html.mode-poster { --sheet-w: 11in; --sheet-h: 17.4in; }
   padding: 1in;
   font-family: "Barlow Condensed", sans-serif;
 }
+
+
+/* ---------- Pull an article picker ---------- */
+
+.picker-tabs {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-bottom: 0.35rem;
+}
+.picker-tabs button {
+  flex: 1 1 8rem;
+  text-transform: none;
+  letter-spacing: 0.02em;
+  font-size: 0.85rem;
+  padding: 0.55rem 0.5rem;
+  min-height: 2.75rem;
+  background: #4a302c;
+}
+.picker-tabs button[aria-selected="true"] {
+  background: var(--red);
+}
+.picker-tabs button:hover { background: #5c3c36; }
+.picker-tabs button[aria-selected="true"]:hover { background: #b51b14; }
+
+.picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  max-height: 16rem;
+  overflow: auto;
+  margin: 0.45rem 0 0.4rem;
+  padding-right: 0.15rem;
+}
+.picker-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  text-align: left;
+  text-transform: none;
+  letter-spacing: 0;
+  font-family: "Barlow Condensed", "Segoe UI", sans-serif;
+  font-weight: 400;
+  font-size: 0.98rem;
+  line-height: 1.25;
+  padding: 0.55rem 0.6rem;
+  min-height: 2.75rem;
+  width: 100%;
+  background: var(--chrome-2);
+  border: 1px solid #5a403a;
+}
+.picker-item:hover { background: #3a2824; }
+.picker-item:focus { outline: 2px solid var(--red); outline-offset: 1px; }
+.picker-item .picker-title {
+  font-weight: 700;
+  color: #fff;
+}
+.picker-item .picker-meta {
+  color: #e4d6d0;
+  font-size: 0.9rem;
+}
+#picker-more {
+  width: 100%;
+  margin: 0 0 0.3rem;
+  min-height: 2.5rem;
+}
+
+/* ---------- Booklet preview (reading order, one half-page at a time) ---------- */
+
+html.mode-booklet { --sheet-w: 5.5in; }
+
+.booklet-preview-page {
+  width: 5.5in;
+  height: 8.5in;
+  display: flex;
+}
+.booklet-preview-page .half {
+  width: 5.5in;
+  height: 8.5in;
+}
+
+.run-head {
+  flex: 0 0 auto;
+  border-bottom: 1.6pt solid #111;
+  padding: 0 0 0.06in;
+  margin: 0 0 0.1in;
+}
+.run-kicker {
+  font-family: "Barlow Condensed", sans-serif;
+  font-weight: 700;
+  font-size: 9pt;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--red);
+  line-height: 1.15;
+  margin: 0 0 0.02in;
+}
+.run-title {
+  font-family: "League Spartan", sans-serif;
+  font-weight: 700;
+  font-size: 11pt;
+  line-height: 1.1;
+  letter-spacing: -0.005em;
+  text-transform: uppercase;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.page-num {
+  flex: 0 0 auto;
+  text-align: center;
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 10pt;
+  line-height: 1;
+  padding-top: 0.08in;
+  color: #000;
+}
+
+.print-page .booklet-sheet { width: 11in; height: calc(8.5in - 1px); }
+.print-page .booklet-sheet .half { height: calc(8.5in - 1px); }
+
+.badge.booklet { background: var(--red); }
 
 /* ---------- Print ----------
    Screen UI is hidden entirely when printing. Only #print-root is printed. It

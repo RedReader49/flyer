@@ -14,7 +14,7 @@
     <aside id="controls" class="no-print">
       <header class="controls-header">
         <h1>Flyer Maker</h1>
-        <p class="local-note">Nothing is uploaded. The only network call is fetching a frso.org article you ask for.</p>
+        <p class="local-note">Nothing is uploaded. Network calls happen only when you pull an article from Fight Back! News or frso.org, or load a photo from one of those articles.</p>
         <button type="button" id="btn-print-controls" class="primary mobile-print">Print / Save as PDF</button>
       </header>
 
@@ -29,14 +29,29 @@
       <section>
         <h2>Page size</h2>
         <div class="seg" role="radiogroup" aria-label="Page size">
-          <label><input type="radio" name="pageSize" value="half" checked> 8.5×11 <span class="hint">two half-sheets</span></label>
+          <label><input type="radio" name="pageSize" value="half" checked> 8.5×11 <span class="hint">half-sheet flyer or booklet</span></label>
           <label><input type="radio" name="pageSize" value="poster"> 11×17 <span class="hint">one poster</span></label>
         </div>
       </section>
 
+      <section id="picker-section">
+        <h2>Pull an article</h2>
+        <div class="seg picker-tabs" role="tablist" aria-label="Article source">
+          <button type="button" id="picker-tab-fbn" role="tab" aria-selected="false" aria-controls="picker-panel">Fight Back! News</button>
+          <button type="button" id="picker-tab-frso" role="tab" aria-selected="true" aria-controls="picker-panel">FRSO.org</button>
+        </div>
+        <label class="stack" for="picker-search">Filter by title</label>
+        <input type="search" id="picker-search" placeholder="Search the list" autocomplete="off">
+        <div id="picker-panel" role="tabpanel">
+          <div id="picker-list" class="picker-list" aria-live="polite"></div>
+          <button type="button" id="picker-more" hidden>Load more</button>
+        </div>
+        <p id="picker-status" class="status" role="status"></p>
+      </section>
+
       <section>
         <h2>Article</h2>
-        <label class="stack" for="article-url">frso.org URL</label>
+        <label class="stack" for="article-url">Article URL <span class="hint">frso.org or fightbacknews.org</span></label>
         <div class="row">
           <input type="url" id="article-url" placeholder="https://frso.org/statements/…">
           <button type="button" id="btn-fetch">Fetch</button>
@@ -47,7 +62,7 @@
         <label class="stack" for="kicker-input">Kicker <span class="hint">small line over the headline</span></label>
         <input type="text" id="kicker-input" placeholder="FRSO Statement">
         <label class="stack" for="body-input">Body</label>
-        <textarea id="body-input" rows="10" placeholder="Paste the article text here. For Fight Back! News, auto-fetch is not available — paste the title and body, and optionally upload a photo."></textarea>
+        <textarea id="body-input" rows="10" placeholder="Paste the article text here, or pull one from the list above."></textarea>
         <label class="stack" for="author-input">Author / date <span class="hint">optional, often hidden on FRSO half-sheets</span></label>
         <input type="text" id="author-input" placeholder="Byline or date">
         <label class="check"><input type="checkbox" id="show-byline"> Show author / date on the flyer</label>
@@ -69,8 +84,9 @@
       </section>
 
       <section>
-        <h2>Two-sided printing</h2>
-        <p class="hint">Long text moves onto a back side automatically. Print both pages double-sided, flipped on the short edge.</p>
+        <h2>Print layout</h2>
+        <p class="hint">Long text becomes a folded booklet automatically, at the body size you picked. Short flyers stay as two identical copies you cut apart. Booklets: print double-sided, flip on the short edge, fold in half, and staple at the spine.</p>
+        <label class="check"><input type="checkbox" id="force-booklet"> Force booklet — fold as a booklet even if the text is short</label>
         <label class="check"><input type="checkbox" id="rotate-back"> My printer puts the backs upside down — turn the back page 180°</label>
       </section>
 

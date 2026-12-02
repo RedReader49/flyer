@@ -1,5 +1,6 @@
-/* Flyer Maker. No analytics. The only optional network
-   call is a frso.org WordPress REST fetch the user asks for. */
+/* Flyer Maker. No analytics. Network calls happen only when the user
+   pulls an article from Fight Back! News or frso.org, or loads a photo
+   from one of those articles. */
 (() => {
   "use strict";
 
@@ -26,12 +27,21 @@
     },
   };
 
+  const FBN_API = "https://write.as/api/collections/fightbacknews/posts";
+  const FBN_FEED = "https://fightbacknews.org/feed/";
+  const FBN_SITE = "https://fightbacknews.org/";
+  const FRSO_API = "https://frso.org/wp-json/wp/v2/posts";
+  const FBN_MAX_PAGES = 5; // 20 per page → up to 100
+  const BOOKLET_SIZES = [4, 8, 12, 16];
+  const MAX_BOOKLET_PAGES = 16;
+
   const state = {
     brand: "frso",
     pageSize: "half", // "half" | "poster"
     titleSize: 30,
-    bodySize: 14, // pt; the fitter may step down to FONT_FLOOR if two sides still aren't enough
+    bodySize: 14,
     rotateBack: false,
+    forceBooklet: false,
     hideUrls: true,
     showQr: true,
     qrTarget: "join",
@@ -48,9 +58,28 @@
     images: [], // {id, src, alt, kind, show}
   };
 
-  const FONT_FLOOR = 12; // pt: never auto-shrink Letter half-sheet body text below this
-  const POSTER_FLOOR = 13; // pt
-  const layout = { sides: 1, bodyPt: 14, cutOff: false, shrunk: false };
+  const POSTER_FLOOR = 13; // pt; poster mode may still shrink to fit one page
+  const layout = {
+    mode: "flyer", // "flyer" | "booklet" | "poster"
+    sides: 1,
+    bodyPt: 14,
+    cutOff: false,
+    shrunk: false,
+    bookletPages: 0,
+    sheetCount: 0,
+  };
+
+  const picker = {
+    source: "frso",
+    query: "",
+    fbnPosts: [],
+    fbnPage: 0,
+    fbnDone: false,
+    fbnFromRss: false,
+    frsoPosts: [],
+    frsoLoaded: false,
+    loading: false,
+  };
 
   const $ = (id) => document.getElementById(id);
   let renderTimer = null;
@@ -74,7 +103,14 @@
     return t.value;
   }
 
-  /* ---------- Fetch (frso.org only) ---------- */
+  function formatDate(raw) {
+    if (!raw) return "";
+    const d = new Date(raw);
+    if (isNaN(d)) return "";
+    return d.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+  }
+
+  /* ---------- Fetch (FRSO WP REST + Fight Back! Write.as / RSS) ---------- */
 
   function parseArticleUrl(raw) {
     const trimmed = (raw || "").trim();
@@ -83,7 +119,6 @@
     try {
       url = new URL(trimmed);
     } catch {
-      // bare slug
       if (/^[\w-]+$/.test(trimmed)) {
         return { kind: "frso-slug", slug: trimmed, href: "https://frso.org/statements/" + trimmed + "/" };
       }
@@ -97,30 +132,29 @@
       return { kind: "frso-slug", slug, href: url.href };
     }
     if (host === "fightbacknews.org") {
-      return { kind: "fbn", href: url.href };
+      const parts = url.pathname.replace(/\/+$/, "").split("/").filter(Boolean);
+      const slug = parts[parts.length - 1] || "";
+      return { kind: "fbn", slug, href: url.href };
     }
     return { kind: "other", href: url.href, host };
   }
 
   async function fetchFrso(slug, href) {
-    const api = "https://frso.org/wp-json/wp/v2/posts?slug=" + encodeURIComponent(slug) + "&_embed=1";
+    const api = FRSO_API + "?slug=" + encodeURIComponent(slug) + "&_embed=1";
     const res = await fetch(api);
     if (!res.ok) throw new Error("frso.org returned " + res.status);
     const posts = await res.json();
     if (!Array.isArray(posts) || !posts.length) {
       throw new Error("No post found for that URL.");
     }
-    const post = posts[0];
+    return normalizeFrsoPost(posts[0], href);
+  }
+
+  function normalizeFrsoPost(post, href) {
     const title = decodeEntities((post.title && post.title.rendered) || "");
     const html = (post.content && post.content.rendered) || "";
     const link = post.link || href || "";
-    let date = "";
-    if (post.date) {
-      const d = new Date(post.date);
-      if (!isNaN(d)) {
-        date = d.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
-      }
-    }
+    const date = formatDate(post.date);
     const images = [];
     const media = post._embedded && post._embedded["wp:featuredmedia"];
     if (media && media[0] && media[0].source_url) {
@@ -142,7 +176,135 @@
         show: false,
       });
     });
-    return { title, html, link, date, images };
+    return { brand: "frso", title, html, link, date, images };
+  }
+
+  async function fetchFbn(slug, href) {
+    if (slug) {
+      try {
+        const res = await fetch(FBN_API + "/" + encodeURIComponent(slug));
+        if (res.ok) {
+          const json = await res.json();
+          if (json && json.code === 200 && json.data) return normalizeWriteAsPost(json.data);
+        }
+      } catch (err) {
+        console.warn("Write.as slug fetch failed", err);
+      }
+    }
+    const items = await fetchFbnRss();
+    const hit = items.find((it) => {
+      if (slug && (it.slug === slug || (it.link && it.link.indexOf("/" + slug) !== -1))) return true;
+      if (href && it.link && stripQuery(it.link) === stripQuery(href)) return true;
+      return false;
+    });
+    if (hit) return hit;
+    throw new Error("That article isn’t in the latest Fight Back! News posts. Use Pull an article, or paste the title and body.");
+  }
+
+  function stripQuery(u) {
+    try {
+      const x = new URL(u);
+      x.search = "";
+      x.hash = "";
+      return x.href;
+    } catch {
+      return u;
+    }
+  }
+
+  function normalizeWriteAsPost(post) {
+    const title = post.title || "";
+    const md = post.body || "";
+    const html = markdownToHtml(md);
+    const slug = post.slug || "";
+    const link = (post.full_post_url && String(post.full_post_url).trim()) || (slug ? FBN_SITE + slug : "");
+    const date = formatDate(post.created || post.updated);
+    const images = [];
+    const fromApi = Array.isArray(post.images) ? post.images : [];
+    fromApi.forEach((src, i) => {
+      if (!src) return;
+      images.push({
+        id: i === 0 ? "featured" : "body-" + i,
+        src,
+        alt: title,
+        kind: i === 0 ? "featured" : "body",
+        show: i === 0,
+      });
+    });
+    extractMarkdownImages(md).concat(extractImages(html)).forEach((img, i) => {
+      if (!img.src || images.some((x) => sameSrc(x.src, img.src))) return;
+      images.push({
+        id: "md-" + i,
+        src: img.src,
+        alt: img.alt || title,
+        kind: images.length ? "body" : "featured",
+        show: images.length === 0,
+      });
+    });
+    return { brand: "fbn", title, html, link, date, images, slug };
+  }
+
+  async function fetchFbnRss() {
+    const res = await fetch(FBN_FEED);
+    if (!res.ok) throw new Error("fightbacknews.org returned " + res.status);
+    const text = await res.text();
+    const doc = new DOMParser().parseFromString(text, "text/xml");
+    if (doc.querySelector("parsererror")) throw new Error("Couldn’t read the Fight Back! News feed.");
+    return [...doc.querySelectorAll("channel > item")].map((item, idx) => {
+      const title = textContent(item, "title");
+      const link = textContent(item, "link") || textContent(item, "guid");
+      const html = encodedHtml(item) || textContent(item, "description") || "";
+      const date = formatDate(textContent(item, "pubDate"));
+      let slug = "";
+      try {
+        const parts = new URL(link).pathname.replace(/\/+$/, "").split("/").filter(Boolean);
+        slug = parts[parts.length - 1] || "";
+      } catch { /* ignore */ }
+      const images = [];
+      extractImages(html).forEach((img, i) => {
+        images.push({
+          id: i === 0 ? "featured" : "body-" + i,
+          src: img.src,
+          alt: img.alt || title,
+          kind: i === 0 ? "featured" : "body",
+          show: i === 0,
+        });
+      });
+      return { brand: "fbn", title, html, link, date, images, slug, _rssIndex: idx };
+    });
+  }
+
+  function textContent(el, tag) {
+    const n = el.getElementsByTagName(tag)[0];
+    return n && n.textContent ? n.textContent.trim() : "";
+  }
+
+  function encodedHtml(item) {
+    const nodes = item.getElementsByTagName("encoded");
+    for (const n of nodes) {
+      if ((n.namespaceURI || "").indexOf("content") !== -1 || n.tagName.toLowerCase().indexOf("encoded") !== -1) {
+        return n.textContent || "";
+      }
+    }
+    return "";
+  }
+
+  async function fetchFbnApiPage(page) {
+    const res = await fetch(FBN_API + "?page=" + page);
+    if (!res.ok) throw new Error("Write.as returned " + res.status);
+    const json = await res.json();
+    if (!json || json.code !== 200 || !json.data || !Array.isArray(json.data.posts)) {
+      throw new Error("Couldn’t read the Fight Back! News list.");
+    }
+    return json.data.posts.map(normalizeWriteAsPost);
+  }
+
+  async function fetchFrsoList() {
+    const res = await fetch(FRSO_API + "?per_page=30&_embed=1");
+    if (!res.ok) throw new Error("frso.org returned " + res.status);
+    const posts = await res.json();
+    if (!Array.isArray(posts)) throw new Error("Couldn’t read the FRSO list.");
+    return posts.map((p) => normalizeFrsoPost(p));
   }
 
   function sameSrc(a, b) {
@@ -160,6 +322,38 @@
       .filter((img) => img.src);
   }
 
+  function extractMarkdownImages(md) {
+    const out = [];
+    const re = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g;
+    let m;
+    while ((m = re.exec(md || ""))) {
+      out.push({ src: m[2], alt: m[1] || m[3] || "" });
+    }
+    return out;
+  }
+
+  /* ---------- Markdown (Fight Back! Write.as bodies) ---------- */
+
+  function markdownToHtml(md) {
+    let src = String(md || "").replace(/\r\n/g, "\n");
+    src = src.replace(/<!--[\s\S]*?-->/g, "");
+    const chunks = src.split(/\n{2,}/);
+    const html = chunks.map((chunk) => {
+      const trimmed = chunk.trim();
+      if (!trimmed) return "";
+      if (/^!\[[^\]]*\]\([^)]+\)$/.test(trimmed.replace(/\n/g, ""))) return "";
+      let line = escapeHtml(trimmed);
+      line = line.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g, "");
+      line = line.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, t, u) => `<a href="${u}">${t}</a>`);
+      line = line.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+      line = line.replace(/__([^_]+)__/g, "<strong>$1</strong>");
+      line = line.replace(/\*(?!\s)([^*]+?)\*/g, "<em>$1</em>");
+      line = line.replace(/\n/g, "<br>");
+      return "<p>" + line + "</p>";
+    }).filter(Boolean).join("");
+    return html;
+  }
+
   /* ---------- Sanitize / typography ---------- */
 
   const ALLOWED = new Set(["P", "BR", "STRONG", "B", "EM", "I", "U", "UL", "OL", "LI", "BLOCKQUOTE", "A", "H1", "H2", "H3", "H4", "SPAN"]);
@@ -168,7 +362,6 @@
     const doc = new DOMParser().parseFromString("<div id='root'>" + html + "</div>", "text/html");
     const root = doc.getElementById("root");
     cleanNode(root, hideUrls);
-    // Drop trailing paragraphs that are only hashtags / tags
     [...root.querySelectorAll("p")].forEach((p) => {
       const t = p.textContent.replace(/\s+/g, " ").trim();
       if (/^(#[\w.-]+\s*)+$/.test(t) || /^tags?:/i.test(t)) p.remove();
@@ -199,27 +392,20 @@
           span.textContent = text;
           child.replaceWith(span);
         } else {
-          const href = child.getAttribute("href") || "";
           child.removeAttribute("target");
           child.removeAttribute("rel");
           child.removeAttribute("class");
           child.removeAttribute("style");
-          // keep the words; don't append the raw URL (print flyers look bad with them)
-          if (href && !text.includes(href) && !hideUrls) {
-            /* leave as a silent link */
-          }
         }
         cleanNode(child, hideUrls);
         return;
       }
       if (!ALLOWED.has(tag)) {
-        // unwrap
         const parent = child.parentNode;
         while (child.firstChild) parent.insertBefore(child.firstChild, child);
         child.remove();
         return;
       }
-      // strip attributes except href on A
       [...child.attributes].forEach((attr) => {
         if (!(tag === "A" && attr.name === "href")) child.removeAttribute(attr.name);
       });
@@ -257,11 +443,9 @@
       const qr = qrcode(0, "M");
       qr.addData(data, "Byte");
       qr.make();
-      // scalable SVG, tight quiet zone (2 modules) so it fits the footer box
       if (typeof qr.createSvgTag === "function") {
         return qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
       }
-      // fallback table of rects
       const n = qr.getModuleCount();
       const m = 2;
       let rects = "";
@@ -386,11 +570,43 @@
   }
 
   function emptyHint() {
-    return `<div class="empty-hint">Paste a frso.org URL and click Fetch, or type a title and body.</div>`;
+    return `<div class="empty-hint">Pull an article from Fight Back! News or frso.org, paste a URL and click Fetch, or type a title and body.</div>`;
   }
 
-  function pageWrap(side, label, pageHtml, extraClass) {
+  function pageWrap(side, label, pageHtml) {
     return `<div class="page-wrap" data-side="${side}"><div class="page-label">${label}</div>${pageHtml}</div>`;
+  }
+
+  function runHeadHtml() {
+    const kicker = escapeHtml(state.kicker || brand().kicker);
+    const title = escapeHtml(state.title || "Untitled");
+    return `<header class="run-head"><div class="run-kicker">${kicker}</div><div class="run-title">${title}</div></header>`;
+  }
+
+  function coverLeafHtml() {
+    const by = bylineHtml();
+    return `<article class="half booklet-leaf" data-booklet-page="1">${bannerHtml()}${by}<div class="flyer-body"></div></article>`;
+  }
+
+  function interiorLeafHtml(num) {
+    return `<article class="half booklet-leaf" data-booklet-page="${num}">${runHeadHtml()}<div class="flyer-body"></div><div class="page-num">${num}</div></article>`;
+  }
+
+  function backLeafHtml(num) {
+    return `<article class="half booklet-leaf back-cover" data-booklet-page="${num}">${runHeadHtml()}<div class="flyer-body"></div>${halfFooterHtml()}</article>`;
+  }
+
+  function flyerFrontHtml(hasContent) {
+    const unit = hasContent
+      ? `${bannerHtml()}${bylineHtml()}<div class="flyer-body"></div>${halfFooterHtml()}`
+      : emptyHint();
+    return `<div class="sheet-page half-sheet brand-${state.brand}" data-side="front">${renderHalf(unit)}${renderHalf(unit)}</div>`;
+  }
+
+  function bookletLabel(num, n) {
+    if (num === 1) return `Page 1 of ${n} — Cover`;
+    if (num === n) return `Page ${n} of ${n} — Back cover`;
+    return `Page ${num} of ${n}`;
   }
 
   function render() {
@@ -411,19 +627,14 @@
     htmlRoot.style.setProperty("--body-size", state.bodySize + "pt");
 
     const hasContent = !!(state.title || state.bodyText || state.bodyHtml);
-    const by = hasContent ? bylineHtml() : "";
+    const layoutSection = $("rotate-back") && $("rotate-back").closest("section");
+    if (layoutSection) layoutSection.hidden = state.pageSize !== "half";
 
     if (state.pageSize === "half") {
-      // The front body starts empty. autoFit() pours the text in and decides
-      // whether it needs a back side.
-      const unit = hasContent
-        ? `${bannerHtml(false)}${by}<div class="flyer-body"></div>${halfFooterHtml()}`
-        : emptyHint();
-      const page = `<div class="sheet-page half-sheet brand-${state.brand}" data-side="front">${renderHalf(unit)}${renderHalf(unit)}</div>`;
-      sheet.innerHTML = pageWrap("front", "Front", page);
+      sheet.innerHTML = pageWrap("front", "Front", flyerFrontHtml(hasContent));
     } else {
       const unit = hasContent
-        ? `<article class="poster-page">${bannerHtml(true)}<div class="poster-main">${by}<div class="flyer-body">${bodyMarkup()}</div></div>${posterBarHtml()}</article>`
+        ? `<article class="poster-page">${bannerHtml()}<div class="poster-main">${bylineHtml()}<div class="flyer-body">${bodyMarkup()}</div></div>${posterBarHtml()}</article>`
         : `<article class="poster-page">${emptyHint()}</article>`;
       const page = `<div class="sheet-page poster-sheet brand-${state.brand}" data-side="front">${unit}</div>`;
       sheet.innerHTML = pageWrap("front", "Poster", page);
@@ -433,7 +644,6 @@
       state.pageSize === "half"
         ? "8.5×11 landscape — two identical 5.5×8.5 half-sheets"
         : "11×17 portrait — one poster";
-    $("rotate-back").closest("section").hidden = state.pageSize !== "half";
 
     scheduleFit();
   }
@@ -449,7 +659,8 @@
   }
 
   function waitForAssets() {
-    const imgs = [...$("sheet").querySelectorAll("img")].map(
+    const root = $("sheet") || document.body;
+    const imgs = [...root.querySelectorAll("img")].map(
       (img) =>
         new Promise((resolve) => {
           if (img.complete && img.naturalWidth) return resolve();
@@ -458,7 +669,6 @@
           setTimeout(resolve, 8000);
         })
     );
-    // Load the faces we measure with (the body is empty until fitting, so nothing has asked for them yet).
     const fonts = document.fonts && document.fonts.load
       ? Promise.all([
           document.fonts.load('700 14pt "Lora"'),
@@ -474,9 +684,8 @@
     return el.scrollHeight - el.clientHeight > 1 || el.scrollWidth - el.clientWidth > 1;
   }
 
-  /* ----- Body text pagination (front -> back) ----- */
+  /* ----- Body text pagination ----- */
 
-  // Sanitized body as a flat list of block elements (loose text gets wrapped in <p>).
   function bodyBlocks() {
     const holder = document.createElement("div");
     holder.innerHTML = bodyMarkup();
@@ -509,7 +718,6 @@
     return (el.textContent.match(/\S+/g) || []).length;
   }
 
-  // Split a block after its nth word. Inline markup (bold, italic) survives on both sides.
   function splitAtWord(block, n) {
     const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
     let count = 0;
@@ -538,7 +746,6 @@
     return null;
   }
 
-  // Pour blocks into a body box until it is full. Returns the blocks that did not fit.
   function fillBody(box, blocks) {
     box.innerHTML = "";
     for (let i = 0; i < blocks.length; i++) {
@@ -547,7 +754,7 @@
       if (fits(box)) continue;
       box.removeChild(el);
       const total = wordCount(blocks[i]);
-      const MIN = 4; // keep at least a few words on each side of a break
+      const MIN = 4;
       if (blocks[i].tagName !== "IMG" && total >= MIN * 2) {
         let lo = MIN - 1;
         let hi = total - MIN;
@@ -589,20 +796,26 @@
     $("sheet").querySelectorAll('.page-wrap[data-side="back"]').forEach((n) => n.remove());
   }
 
-  // Try to lay the text out at one body size. Returns { ok, sides, lost }.
-  function paginate(blocks, size) {
+  function setBodySize(el, size) {
+    el.style.fontSize = size + "pt";
+    el.style.lineHeight = "";
+  }
+
+  // Try to lay the text out as a 1- or 2-side flyer at one body size.
+  function paginateFlyer(blocks, size) {
     const sheet = $("sheet");
-    removeBackPage();
+    const hasContent = !!(state.title || state.bodyText || state.bodyHtml);
+    sheet.innerHTML = pageWrap("front", "Front", flyerFrontHtml(hasContent));
+    fitHeadlines();
     const frontPage = sheet.querySelector('.sheet-page[data-side="front"]');
     const front = frontPage.querySelector(".half");
     front.querySelectorAll(".continues").forEach((n) => n.remove());
     const fbody = front.querySelector(".flyer-body");
-    fbody.style.fontSize = size + "pt";
-    fbody.style.lineHeight = "";
+    if (!fbody) return { ok: true, sides: 1, lost: 0 };
+    setBodySize(fbody, size);
 
     let rest = fillBody(fbody, blocks);
     if (rest.length) {
-      // Reserve a line for "Continued on the back", then refill.
       const note = document.createElement("div");
       note.className = "continues";
       note.textContent = "Continued on the back — turn over";
@@ -614,12 +827,88 @@
     sheet.insertAdjacentHTML("beforeend", pageWrap("back", "Back", backPageHtml()));
     const backPage = sheet.querySelector('.sheet-page[data-side="back"]');
     const bbody = backPage.querySelector(".half .flyer-body");
-    bbody.style.fontSize = size + "pt";
+    setBodySize(bbody, size);
     const rest2 = fillBody(bbody, rest);
     return { ok: rest2.length === 0, sides: 2, lost: rest2.length };
   }
 
-  // Both halves of a page are identical copies; fit the first, then copy it across.
+  function imposeSheets(n) {
+    const sheets = [];
+    const count = n / 4;
+    for (let i = 0; i < count; i++) {
+      sheets.push({ index: i, side: "front", left: n - 2 * i, right: 1 + 2 * i });
+      sheets.push({ index: i, side: "back", left: 2 + 2 * i, right: n - 1 - 2 * i });
+    }
+    return sheets;
+  }
+
+  function mountBookletLeaves(n, size) {
+    const sheet = $("sheet");
+    const parts = [];
+    parts.push(pageWrap("p1", bookletLabel(1, n), `<div class="sheet-page booklet-preview-page brand-${state.brand}">${coverLeafHtml()}</div>`));
+    for (let p = 2; p < n; p++) {
+      parts.push(pageWrap("p" + p, bookletLabel(p, n), `<div class="sheet-page booklet-preview-page brand-${state.brand}">${interiorLeafHtml(p)}</div>`));
+    }
+    parts.push(pageWrap("p" + n, bookletLabel(n, n), `<div class="sheet-page booklet-preview-page brand-${state.brand}">${backLeafHtml(n)}</div>`));
+    sheet.innerHTML = parts.join("");
+    sheet.querySelectorAll(".flyer-body").forEach((b) => setBodySize(b, size));
+    fitHeadlines();
+  }
+
+  function tryBookletN(blocks, size, n) {
+    mountBookletLeaves(n, size);
+    const leaves = [...$("sheet").querySelectorAll(".booklet-leaf")];
+    const byNum = {};
+    leaves.forEach((el) => { byNum[+el.getAttribute("data-booklet-page")] = el; });
+    let rest = fillBody(byNum[1].querySelector(".flyer-body"), blocks);
+    for (let p = 2; p < n; p++) {
+      rest = fillBody(byNum[p].querySelector(".flyer-body"), rest);
+    }
+    if (rest.length) {
+      const trial = fillBody(byNum[n].querySelector(".flyer-body"), rest);
+      if (trial.length) {
+        byNum[n].querySelector(".flyer-body").innerHTML = "";
+        return { ok: false, lost: trial.length };
+      }
+    }
+    return { ok: true, lost: 0 };
+  }
+
+  function paginateBooklet(blocks, size) {
+    let chosen = null;
+    let last = null;
+    for (const n of BOOKLET_SIZES) {
+      last = tryBookletN(blocks, size, n);
+      last.pages = n;
+      if (last.ok) {
+        chosen = last;
+        break;
+      }
+    }
+    if (!chosen) {
+      chosen = last || tryBookletN(blocks, size, MAX_BOOKLET_PAGES);
+      chosen.pages = MAX_BOOKLET_PAGES;
+      chosen.ok = false;
+      // Lay out what will fit on 16 pages, including leftover on the back cover.
+      mountBookletLeaves(MAX_BOOKLET_PAGES, size);
+      const leaves = [...$("sheet").querySelectorAll(".booklet-leaf")];
+      const byNum = {};
+      leaves.forEach((el) => { byNum[+el.getAttribute("data-booklet-page")] = el; });
+      let rest = fillBody(byNum[1].querySelector(".flyer-body"), blocks);
+      for (let p = 2; p <= MAX_BOOKLET_PAGES; p++) {
+        rest = fillBody(byNum[p].querySelector(".flyer-body"), rest);
+      }
+      chosen.lost = rest.length;
+    }
+    layout.mode = "booklet";
+    layout.sides = chosen.pages;
+    layout.bookletPages = chosen.pages;
+    layout.sheetCount = chosen.pages / 4;
+    layout.cutOff = !chosen.ok;
+    layout.bodyPt = size;
+    layout.shrunk = false;
+  }
+
   function syncTwins() {
     $("sheet").querySelectorAll(".sheet-page.half-sheet").forEach((pg) => {
       const halves = pg.querySelectorAll(".half");
@@ -629,7 +918,7 @@
 
   function fitHeadlines() {
     const sheet = $("sheet");
-    const headlines = [...sheet.querySelectorAll(".sheet-page[data-side='front'] .headline")];
+    const headlines = [...sheet.querySelectorAll(".headline")];
     const titleFloor = state.pageSize === "poster" ? 16 : 11;
     headlines.forEach((h) => {
       const banner = h.closest(".banner");
@@ -678,44 +967,56 @@
       size -= 0.25;
       bodies.forEach((b) => { b.style.fontSize = size + "pt"; });
     }
+    layout.mode = "poster";
     layout.sides = 1;
     layout.bodyPt = size / scale;
     layout.cutOff = stillOverflows();
     layout.shrunk = size + 0.05 < start;
+    layout.bookletPages = 0;
+    layout.sheetCount = 1;
   }
 
   function fitHalf() {
     const blocks = bodyBlocks();
-    const floor = Math.min(state.bodySize, FONT_FLOOR);
-    let size = state.bodySize;
-    let res;
-    for (;;) {
-      res = paginate(blocks, size);
-      if (res.ok || size <= floor) break;
-      size = Math.max(floor, size - 0.5);
-    }
-    layout.sides = res.sides;
+    const size = state.bodySize;
     layout.bodyPt = size;
-    layout.cutOff = !res.ok;
-    layout.shrunk = size + 0.05 < state.bodySize;
+    layout.shrunk = false;
+    layout.cutOff = false;
+    layout.bookletPages = 0;
+    layout.sheetCount = 0;
+
+    if (!state.forceBooklet) {
+      const res = paginateFlyer(blocks, size);
+      if (res.ok) {
+        layout.mode = "flyer";
+        layout.sides = res.sides;
+        layout.sheetCount = res.sides;
+        return;
+      }
+    }
+    paginateBooklet(blocks, size);
   }
 
   function autoFit() {
     const sheet = $("sheet");
-    if (!sheet.querySelector(".half, .poster-page")) return;
     layout.sides = 1;
     layout.cutOff = false;
     layout.shrunk = false;
+    layout.mode = state.pageSize === "poster" ? "poster" : "flyer";
+    layout.bookletPages = 0;
     const hasContent = !!(state.title || state.bodyText || state.bodyHtml);
 
-    removeBackPage();
-    fitHeadlines();
     if (state.pageSize === "poster") {
+      fitHeadlines();
       if (hasContent) fitPoster();
     } else if (hasContent) {
       fitHalf();
+    } else {
+      layout.mode = "flyer";
+      layout.sides = 1;
     }
-    syncTwins();
+    if (layout.mode === "flyer") syncTwins();
+    document.documentElement.classList.toggle("mode-booklet", layout.mode === "booklet");
     updateSidesUi();
     buildPrintRoot();
   }
@@ -725,15 +1026,19 @@
     const warning = $("fit-warning");
     const badge = $("sides-badge");
     const tip = $("print-tip");
-    const two = layout.sides === 2;
-    const poster = state.pageSize === "poster";
+    const booklet = layout.mode === "booklet";
+    const two = layout.mode === "flyer" && layout.sides === 2;
+    const poster = layout.mode === "poster" || state.pageSize === "poster";
 
     sheet.querySelectorAll(".page-wrap").forEach((w) => {
       const side = w.getAttribute("data-side");
       const label = w.querySelector(".page-label");
-      let main;
+      let main = label ? label.textContent : "";
       let note = "";
-      if (poster) {
+      if (booklet) {
+        // Labels were set when the leaves were mounted (reading order).
+        main = label ? label.textContent : "";
+      } else if (poster) {
         main = "Poster — page 1 of 1";
       } else if (two) {
         main = side === "back" ? "Back — page 2 of 2" : "Front — page 1 of 2";
@@ -741,63 +1046,118 @@
       } else {
         main = "Page 1 of 1 — single-sided";
       }
-      label.innerHTML = escapeHtml(main) + (note ? ` <span class="page-note">${escapeHtml(note)}</span>` : "");
+      if (label && !booklet) {
+        label.innerHTML = escapeHtml(main) + (note ? ` <span class="page-note">${escapeHtml(note)}</span>` : "");
+      }
       const pg = w.querySelector(".sheet-page");
-      pg.classList.toggle("rot", side === "back" && state.rotateBack);
+      if (pg) {
+        // Preview stays in reading order; rotation applies only in #print-root.
+        pg.classList.toggle("rot", !booklet && side === "back" && state.rotateBack);
+      }
     });
 
-    // Preview size: one labelled page, or two stacked.
     const n = sheet.querySelectorAll(".page-wrap").length || 1;
-    const one = poster ? 17.4 : 8.9;
+    const one = poster ? 17.4 : booklet ? 8.9 : 8.9;
     document.documentElement.style.setProperty("--sheet-h", (n * one + (n - 1) * 0.3) + "in");
+    document.documentElement.style.setProperty("--sheet-w", booklet ? "5.5in" : "11in");
 
-    badge.textContent = poster ? "1 page · poster" : two ? "2 pages · double-sided" : "1 page · single-sided";
-    badge.classList.toggle("two", two);
+    badge.classList.toggle("two", two || booklet);
+    badge.classList.toggle("booklet", booklet);
     if (poster) {
+      badge.textContent = "1 page · poster";
       tip.textContent = "Print on 11×17 (Tabloid) paper. Set the paper size to Tabloid in the print dialog.";
+      $("page-label").textContent = "11×17 portrait — one poster";
+    } else if (booklet) {
+      const pages = layout.bookletPages;
+      const sheets = layout.sheetCount;
+      badge.textContent = pages + " pages (" + sheets + " sheet" + (sheets === 1 ? "" : "s") + ") · booklet";
+      tip.textContent = "1 booklet — print double-sided, flip on the SHORT edge, fold in half, staple at the spine. Backs upside down? Tick “turn the back page 180°” under Print layout.";
+      $("page-label").textContent = "8.5×11 landscape — folded booklet (5.5×8.5 pages), shown in reading order";
     } else if (two) {
-      tip.textContent = "Print 2 pages, double-sided, flip on the SHORT edge (Letter, landscape). Cut on the dashed line: each half-sheet has the front on one side and the back on the other. Backs upside down? Tick “turn the back page 180°” under Two-sided printing.";
+      badge.textContent = "2 pages · double-sided";
+      tip.textContent = "Print 2 pages, double-sided, flip on the SHORT edge (Letter, landscape). Cut on the dashed line: each half-sheet has the front on one side and the back on the other. Backs upside down? Tick “turn the back page 180°” under Print layout.";
+      $("page-label").textContent = "8.5×11 landscape — two identical 5.5×8.5 half-sheets";
     } else {
-      tip.textContent = "Prints 1 page, single-sided. Cut on the dashed line to get two flyers.";
+      badge.textContent = "1 page · single-sided";
+      tip.textContent = "Prints 1 page, single-sided. Cut on the dashed line to get two identical flyers.";
+      $("page-label").textContent = "8.5×11 landscape — two identical 5.5×8.5 half-sheets";
     }
 
     if (layout.cutOff) {
       warning.hidden = false;
       warning.textContent = poster
         ? "Text doesn’t fit at the smallest size. Shorten the body or hide the photo."
-        : "Too long for the front and back at " + layout.bodyPt.toFixed(1) + " pt: some text is cut off. Shorten the body, hide the photo, or use 11×17.";
+        : booklet
+          ? "Too long for a 16-page booklet at " + layout.bodyPt.toFixed(1) + " pt: some text is cut off. Shorten the body, hide the photo, or lower the body size."
+          : "Too long for the front and back at " + layout.bodyPt.toFixed(1) + " pt: some text is cut off.";
     } else if (layout.shrunk) {
       warning.hidden = false;
-      warning.textContent = "Body size reduced to " + layout.bodyPt.toFixed(1) + " pt so it fits" + (poster ? "." : two ? " on the front and back." : " on one side.");
+      warning.textContent = "Body size reduced to " + layout.bodyPt.toFixed(1) + " pt so it fits" + (poster ? "." : ".");
     } else {
       warning.hidden = true;
       warning.textContent = "";
     }
   }
 
-  // Copy the finished pages into the print-only area. Ctrl+P and the button both print this.
   function buildPrintRoot() {
     const root = $("print-root");
     if (!root) return;
     root.innerHTML = "";
+    if (layout.mode === "booklet") {
+      const leaves = [...$("sheet").querySelectorAll(".booklet-leaf")];
+      const byNum = {};
+      leaves.forEach((el) => { byNum[+el.getAttribute("data-booklet-page")] = el; });
+      const n = layout.bookletPages;
+      imposeSheets(n).forEach((s) => {
+        const wrap = document.createElement("div");
+        wrap.className = "print-page " + s.side;
+        wrap.setAttribute("data-sheet", String(s.index + 1));
+        wrap.setAttribute("data-side", s.side);
+        wrap.setAttribute("data-left", String(s.left));
+        wrap.setAttribute("data-right", String(s.right));
+        const page = document.createElement("div");
+        page.className = "sheet-page half-sheet booklet-sheet brand-" + state.brand;
+        page.setAttribute("data-side", s.side);
+        if (s.side === "back" && state.rotateBack) page.classList.add("rot");
+        const left = byNum[s.left] ? byNum[s.left].cloneNode(true) : document.createElement("article");
+        const right = byNum[s.right] ? byNum[s.right].cloneNode(true) : document.createElement("article");
+        left.classList.add("half", "booklet-leaf");
+        right.classList.add("half", "booklet-leaf");
+        page.appendChild(left);
+        page.appendChild(right);
+        wrap.appendChild(page);
+        root.appendChild(wrap);
+      });
+      return;
+    }
     $("sheet").querySelectorAll(".sheet-page").forEach((pg) => {
       const wrap = document.createElement("div");
-      wrap.className = "print-page " + (state.pageSize === "poster" ? "poster " : "") + pg.getAttribute("data-side");
+      wrap.className = "print-page " + (state.pageSize === "poster" ? "poster " : "") + (pg.getAttribute("data-side") || "");
       wrap.appendChild(pg.cloneNode(true));
       root.appendChild(wrap);
     });
+  }
+
+  function getPrintPlan() {
+    return [...document.querySelectorAll("#print-root .print-page")].map((w) => ({
+      side: w.getAttribute("data-side") || w.className,
+      left: w.getAttribute("data-left"),
+      right: w.getAttribute("data-right"),
+      sheet: w.getAttribute("data-sheet"),
+      rotate: !!(w.querySelector(".sheet-page.rot")),
+      pages: [...w.querySelectorAll(".booklet-leaf")].map((el) => el.getAttribute("data-booklet-page")),
+    }));
   }
 
   function sizePreview() {
     const stage = $("stage");
     const sizer = $("sheet-sizer");
     if (!stage || !sizer) return;
-    const w = 11;
-    const h = state.pageSize === "poster" ? 17.4 : 8.9; // one labelled page
+    const w = layout.mode === "booklet" ? 5.5 : 11;
+    const h = state.pageSize === "poster" ? 17.4 : 8.9;
     const pad = 24;
     const availW = Math.max(200, stage.clientWidth - pad);
     const availH = Math.max(200, stage.clientHeight - pad);
-    // 96 css px per inch in a typical browser
     const scale = Math.min(availW / (w * 96), availH / (h * 96), 1);
     document.documentElement.style.setProperty("--preview-scale", String(Math.max(0.2, scale)));
   }
@@ -820,16 +1180,184 @@
         </label>`;
       })
       .join("");
-    box.querySelectorAll("input[type=checkbox]").forEach((cb) => {
-      cb.addEventListener("change", () => {
-        const im = state.images.find((x) => x.id === cb.getAttribute("data-image-id"));
-        if (im) im.show = cb.checked;
+    box.querySelectorAll("input[data-image-id]").forEach((inp) => {
+      inp.addEventListener("change", () => {
+        const im = state.images.find((x) => x.id === inp.getAttribute("data-image-id"));
+        if (im) im.show = inp.checked;
         render();
       });
     });
   }
 
-  /* ---------- Events ---------- */
+  /* ---------- Article picker ---------- */
+
+  function setPickerTab(source) {
+    picker.source = source;
+    const fbn = $("picker-tab-fbn");
+    const frso = $("picker-tab-frso");
+    if (fbn) fbn.setAttribute("aria-selected", source === "fbn" ? "true" : "false");
+    if (frso) frso.setAttribute("aria-selected", source === "frso" ? "true" : "false");
+    renderPickerList();
+    loadPicker(source);
+  }
+
+  function pickerStatus(msg, kind) {
+    const el = $("picker-status");
+    if (!el) return;
+    el.className = "status" + (kind ? " " + kind : "");
+    el.textContent = msg || "";
+  }
+
+  function matchesQuery(post) {
+    const q = (picker.query || "").trim().toLowerCase();
+    if (!q) return true;
+    return (post.title || "").toLowerCase().indexOf(q) !== -1;
+  }
+
+  function renderPickerList() {
+    const list = $("picker-list");
+    const more = $("picker-more");
+    if (!list) return;
+    const posts = picker.source === "fbn" ? picker.fbnPosts : picker.frsoPosts;
+    const shown = posts.filter(matchesQuery);
+    if (!posts.length && picker.loading) {
+      list.innerHTML = '<p class="hint">Loading…</p>';
+    } else if (!posts.length) {
+      list.innerHTML = '<p class="hint">No articles loaded yet.</p>';
+    } else if (!shown.length) {
+      list.innerHTML = '<p class="hint">No titles match that filter.</p>';
+    } else {
+      list.innerHTML = shown.map((post, i) => {
+        const id = picker.source + "-" + (post.slug || post.link || i);
+        return `<button type="button" class="picker-item" data-picker-index="${posts.indexOf(post)}" data-id="${escapeHtml(id)}">
+          <span class="picker-title">${escapeHtml(post.title || "Untitled")}</span>
+          <span class="picker-meta">${escapeHtml(post.date || "")}</span>
+        </button>`;
+      }).join("");
+      list.querySelectorAll(".picker-item").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const idx = parseInt(btn.getAttribute("data-picker-index"), 10);
+          const post = posts[idx];
+          if (post) applyArticle(post);
+        });
+      });
+    }
+    if (more) {
+      const showMore = picker.source === "fbn" && !picker.fbnFromRss && !picker.fbnDone && picker.fbnPage < FBN_MAX_PAGES;
+      more.hidden = !showMore;
+      more.disabled = picker.loading;
+      more.textContent = picker.loading ? "Loading…" : "Load more";
+    }
+  }
+
+  async function loadPicker(source, more) {
+    if (source === "frso") {
+      if (picker.frsoLoaded || picker.loading) {
+        renderPickerList();
+        return;
+      }
+      picker.loading = true;
+      pickerStatus("Loading FRSO posts…");
+      renderPickerList();
+      try {
+        picker.frsoPosts = await fetchFrsoList();
+        picker.frsoLoaded = true;
+        pickerStatus(picker.frsoPosts.length + " recent FRSO posts.");
+      } catch (err) {
+        console.error(err);
+        pickerStatus("Couldn’t load FRSO posts. " + (err && err.message ? err.message : "") + " You can still paste a URL or the text.", "error");
+      } finally {
+        picker.loading = false;
+        renderPickerList();
+      }
+      return;
+    }
+
+    // Fight Back! News
+    if (!more && picker.fbnPosts.length) {
+      renderPickerList();
+      return;
+    }
+    if (picker.loading || picker.fbnDone) {
+      renderPickerList();
+      return;
+    }
+    picker.loading = true;
+    pickerStatus(picker.fbnPage ? "Loading more articles…" : "Loading Fight Back! News…");
+    renderPickerList();
+    try {
+      if (picker.fbnFromRss) {
+        picker.fbnDone = true;
+      } else {
+        const page = picker.fbnPage + 1;
+        const posts = await fetchFbnApiPage(page);
+        const seen = new Set(picker.fbnPosts.map((p) => p.slug || p.link));
+        posts.forEach((p) => {
+          const key = p.slug || p.link;
+          if (key && seen.has(key)) return;
+          if (key) seen.add(key);
+          picker.fbnPosts.push(p);
+        });
+        picker.fbnPage = page;
+        if (posts.length < 20 || page >= FBN_MAX_PAGES) picker.fbnDone = true;
+        pickerStatus(
+          picker.fbnPosts.length + " Fight Back! News articles" +
+          (picker.fbnDone || picker.fbnPosts.length >= 100 ? "." : ". Load more for up to 100.")
+        );
+      }
+    } catch (err) {
+      console.warn("Write.as list failed, trying RSS", err);
+      if (!picker.fbnPosts.length) {
+        try {
+          picker.fbnPosts = await fetchFbnRss();
+          picker.fbnFromRss = true;
+          picker.fbnDone = true;
+          picker.fbnPage = 1;
+          pickerStatus("Loaded the latest 20 Fight Back! News articles from the RSS feed.");
+        } catch (err2) {
+          console.error(err2);
+          pickerStatus("Couldn’t load Fight Back! News. You can still paste the title and body.", "error");
+        }
+      } else {
+        picker.fbnDone = true;
+        pickerStatus(picker.fbnPosts.length + " Fight Back! News articles.");
+      }
+    } finally {
+      picker.loading = false;
+      renderPickerList();
+    }
+  }
+
+  function applyArticle(post) {
+    bodyTouched = false;
+    const nextBrand = post.brand || "frso";
+    if (state.brand !== nextBrand) {
+      const prev = BRANDS[state.brand];
+      if (!state.kicker || state.kicker === prev.kicker) {
+        state.kicker = BRANDS[nextBrand].kicker;
+      }
+    }
+    state.brand = nextBrand;
+    state.title = post.title || "";
+    state.bodyHtml = post.html || "";
+    state.bodyText = htmlToPlain(state.bodyHtml);
+    state.bodyFromHtml = true;
+    state.articleUrl = post.link || "";
+    state.byline = post.date || "";
+    state.images = (post.images || []).map((im) => ({ ...im }));
+    if ($("article-url")) $("article-url").value = state.articleUrl;
+    syncFormFromState();
+    renderImageList();
+    render();
+    const status = $("fetch-status");
+    if (status) {
+      status.className = "status ok";
+      status.textContent = "Loaded: " + state.title;
+    }
+    pickerStatus("Loaded: " + state.title, "ok");
+  }
+
+  /* ---------- Form ---------- */
 
   function readForm() {
     state.brand = document.querySelector("input[name=brand]:checked").value;
@@ -846,7 +1374,7 @@
     state.showByline = $("show-byline").checked;
     state.headlineOnPhoto = $("headline-on-photo").checked;
     state.rotateBack = $("rotate-back").checked;
-    $("qr-target-wrap").hidden = !state.showQr;
+    state.forceBooklet = $("force-booklet") ? $("force-booklet").checked : false;
     if (bodyTouched) {
       state.bodyText = $("body-input").value;
       state.bodyFromHtml = false;
@@ -868,6 +1396,7 @@
     $("show-byline").checked = state.showByline;
     $("headline-on-photo").checked = state.headlineOnPhoto;
     $("rotate-back").checked = state.rotateBack;
+    if ($("force-booklet")) $("force-booklet").checked = state.forceBooklet;
     if (!bodyTouched) $("body-input").value = state.bodyText;
     $("qr-target-wrap").hidden = !state.showQr;
   }
@@ -876,7 +1405,6 @@
     const prevBrand = state.brand;
     readForm();
     if (state.brand !== prevBrand) {
-      // Swap default kicker / join if the user hadn't customized the kicker
       const prev = BRANDS[prevBrand];
       if (!state.kicker || state.kicker === prev.kicker) {
         state.kicker = brand().kicker;
@@ -891,7 +1419,7 @@
     const parsed = parseArticleUrl($("article-url").value);
     status.className = "status";
     if (parsed.kind === "empty") {
-      status.textContent = "Paste a frso.org article URL first.";
+      status.textContent = "Paste an frso.org or fightbacknews.org URL first, or pick an article above.";
       status.classList.add("error");
       return;
     }
@@ -900,19 +1428,9 @@
       status.classList.add("error");
       return;
     }
-    if (parsed.kind === "fbn") {
-      state.articleUrl = parsed.href;
-      state.brand = "fbn";
-      if (!state.kicker || state.kicker === BRANDS.frso.kicker) state.kicker = BRANDS.fbn.kicker;
-      syncFormFromState();
-      status.textContent = "Fight Back! News can’t be fetched automatically (the site blocks it). Paste the title and body, and optionally upload a photo. The QR can still point at this article.";
-      status.classList.add("error");
-      render();
-      return;
-    }
     if (parsed.kind === "other") {
       state.articleUrl = parsed.href;
-      status.textContent = "Auto-fetch only works for frso.org. Paste the title and body below. The QR can still point at this URL.";
+      status.textContent = "Auto-fetch only works for frso.org and fightbacknews.org. Paste the title and body below. The QR can still point at this URL.";
       status.classList.add("error");
       render();
       return;
@@ -921,29 +1439,14 @@
     status.textContent = "Fetching…";
     $("btn-fetch").disabled = true;
     try {
-      const post = await fetchFrso(parsed.slug, parsed.href);
-      bodyTouched = false;
-      state.title = post.title;
-      state.bodyHtml = post.html;
-      state.bodyText = htmlToPlain(post.html);
-      state.bodyFromHtml = true;
-      state.articleUrl = post.link;
-      state.byline = post.date || "";
-      state.images = post.images;
-      state.kicker = state.kicker && state.kicker !== BRANDS.fbn.kicker ? state.kicker : BRANDS.frso.kicker;
-      if (state.brand !== "frso") {
-        state.brand = "frso";
-      }
-      $("article-url").value = post.link;
-      syncFormFromState();
-      renderImageList();
-      render();
-      status.textContent = "Loaded: " + post.title;
-      status.classList.add("ok");
+      const post = parsed.kind === "fbn"
+        ? await fetchFbn(parsed.slug, parsed.href)
+        : await fetchFrso(parsed.slug, parsed.href);
+      applyArticle(post);
     } catch (err) {
       console.error(err);
+      status.className = "status error";
       status.textContent = "Couldn’t fetch that article. " + (err && err.message ? err.message : "") + " You can still paste the title and body.";
-      status.classList.add("error");
     } finally {
       $("btn-fetch").disabled = false;
     }
@@ -955,7 +1458,6 @@
     const reader = new FileReader();
     reader.onload = () => {
       const src = reader.result;
-      // replace previous upload, or add
       state.images = state.images.filter((im) => im.kind !== "upload");
       state.images.unshift({
         id: "upload",
@@ -994,6 +1496,7 @@
     $("controls").addEventListener("change", (e) => {
       if (e.target.id === "photo-upload") return;
       if (e.target.id === "article-url") return;
+      if (e.target.id === "picker-search") return;
       onFormChange();
     });
     $("title-input").addEventListener("input", onFormChange);
@@ -1021,8 +1524,17 @@
     const printControls = $("btn-print-controls");
     if (printControls) printControls.addEventListener("click", doPrint);
     window.addEventListener("resize", sizePreview);
-    // Ctrl+P, the menu and the button all print the same print-only pages.
     window.addEventListener("beforeprint", buildPrintRoot);
+
+    if ($("picker-tab-fbn")) $("picker-tab-fbn").addEventListener("click", () => setPickerTab("fbn"));
+    if ($("picker-tab-frso")) $("picker-tab-frso").addEventListener("click", () => setPickerTab("frso"));
+    if ($("picker-more")) $("picker-more").addEventListener("click", () => loadPicker("fbn", true));
+    if ($("picker-search")) {
+      $("picker-search").addEventListener("input", () => {
+        picker.query = $("picker-search").value;
+        renderPickerList();
+      });
+    }
 
     if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
       navigator.serviceWorker.register("sw.js").catch(() => {});
@@ -1033,9 +1545,9 @@
     bind();
     render();
     sizePreview();
+    setPickerTab(picker.source);
   });
 
-  // Expose a small test hook for Playwright
   window.FlyerApp = {
     getState: () => state,
     render,
@@ -1043,6 +1555,8 @@
     waitForAssets,
     sizePreview,
     getLayout: () => ({ ...layout }),
+    getPrintPlan,
+    imposeSheets,
     loadManual(data) {
       bodyTouched = false;
       if (data.brand) state.brand = data.brand;
@@ -1050,6 +1564,11 @@
       if (data.bodyText != null) {
         state.bodyText = data.bodyText;
         state.bodyFromHtml = false;
+      }
+      if (data.bodyHtml != null) {
+        state.bodyHtml = data.bodyHtml;
+        state.bodyFromHtml = true;
+        if (data.bodyText == null) state.bodyText = htmlToPlain(data.bodyHtml);
       }
       if (data.kicker) state.kicker = data.kicker;
       if (data.byline) state.byline = data.byline;
@@ -1061,6 +1580,8 @@
       if (data.headlineOnPhoto != null) state.headlineOnPhoto = data.headlineOnPhoto;
       if (data.bodySize) state.bodySize = data.bodySize;
       if (data.rotateBack != null) state.rotateBack = data.rotateBack;
+      if (data.forceBooklet != null) state.forceBooklet = data.forceBooklet;
+      if (data.showQr != null) state.showQr = data.showQr;
       syncFormFromState();
       renderImageList();
       render();

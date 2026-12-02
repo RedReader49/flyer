@@ -14,6 +14,7 @@
       logoRed: "assets/frso-logo-red-right.png",
       logoWhite: "assets/frso-logo-white-right.png",
       markRed: "assets/frso-mark-red.png",
+      tagline: "Freedom Road Socialist Organization",
     },
     fbn: {
       id: "fbn",
@@ -24,6 +25,7 @@
       logoRed: "assets/fbn-header-red.png",
       logoWhite: "assets/fbn-header-white.png",
       markRed: "assets/fbn-square-red.png",
+      tagline: "News and views from the people’s struggle",
     },
   };
 
@@ -152,7 +154,7 @@
 
   function normalizeFrsoPost(post, href) {
     const title = decodeEntities((post.title && post.title.rendered) || "");
-    const html = (post.content && post.content.rendered) || "";
+    const html = stripBoilerplate((post.content && post.content.rendered) || "");
     const link = post.link || href || "";
     const date = formatDate(post.date);
     const images = [];
@@ -253,7 +255,7 @@
     return [...doc.querySelectorAll("channel > item")].map((item, idx) => {
       const title = textContent(item, "title");
       const link = textContent(item, "link") || textContent(item, "guid");
-      const html = encodedHtml(item) || textContent(item, "description") || "";
+      const html = stripBoilerplate(encodedHtml(item) || textContent(item, "description") || "");
       const date = formatDate(textContent(item, "pubDate"));
       let slug = "";
       try {
@@ -332,19 +334,61 @@
     return out;
   }
 
+  /* ---------- Source cleanup (share widgets, comments, raw HTML) ---------- */
+
+  // Fight Back! News Markdown often ends with a share-widget hook:
+  //   <div id="sharingbuttons.io"></div>
+  // If that HTML is escaped instead of removed, it prints as visible
+  // text such as:  div id="sharingbuttons.io"></div>
+  function stripBoilerplate(text) {
+    let s = String(text || "");
+    s = s.replace(/<!--[\s\S]*?-->/g, "");
+    s = s.replace(/<script[\s\S]*?<\/script>/gi, "");
+    s = s.replace(/<style[\s\S]*?<\/style>/gi, "");
+    s = s.replace(/<iframe[\s\S]*?<\/iframe>/gi, "");
+    s = s.replace(/<noscript[\s\S]*?<\/noscript>/gi, "");
+    s = s.replace(/<(div|span|aside|section)[^>]*sharingbuttons[^>]*>\s*<\/\1>/gi, "");
+    s = s.replace(/<(div|span|aside|section)[^>]*(id|class)=["'][^"']*(sharingbuttons|share-buttons|sharedaddy|jp-sharing|social-share|share-this)[^"']*["'][^>]*>[\s\S]*?<\/\1>/gi, "");
+    s = s.replace(/<div[^>]*id=["']sharingbuttons[^"']*["'][^>]*><\/div>/gi, "");
+    return s;
+  }
+
+  // Remove genuine HTML tags from Markdown, but keep autolinks like <https://example.com>.
+  function stripRawHtmlFromMarkdown(md) {
+    let s = stripBoilerplate(md);
+    const held = [];
+    s = s.replace(/<(https?:\/\/[^>\s]+)>/gi, (_, url) => {
+      held.push(url);
+      return "%%AUTOLINK" + (held.length - 1) + "%%";
+    });
+    s = s.replace(/<\/?[a-zA-Z][a-zA-Z0-9-]*\b[^>]*>/g, "");
+    s = s.replace(/%%AUTOLINK(\d+)%%/g, (_, n) => "<" + held[Number(n)] + ">");
+    return s;
+  }
+
+  function looksLikeRawHtml(text) {
+    const val = (text || "").replace(/\s+/g, " ").trim();
+    if (!val) return false;
+    if (/sharingbuttons/i.test(val)) return true;
+    if (/^<\/?[a-zA-Z][a-zA-Z0-9-]*\b[^>]*>$/i.test(val)) return true;
+    if (/^(div|span|iframe|script)\s+[\w-]+="[^"]*"\s*>?/i.test(val)) return true;
+    return false;
+  }
+
   /* ---------- Markdown (Fight Back! Write.as bodies) ---------- */
 
   function markdownToHtml(md) {
-    let src = String(md || "").replace(/\r\n/g, "\n");
-    src = src.replace(/<!--[\s\S]*?-->/g, "");
+    let src = stripRawHtmlFromMarkdown(String(md || "").replace(/\r\n/g, "\n"));
     const chunks = src.split(/\n{2,}/);
     const html = chunks.map((chunk) => {
       const trimmed = chunk.trim();
       if (!trimmed) return "";
       if (/^!\[[^\]]*\]\([^)]+\)$/.test(trimmed.replace(/\n/g, ""))) return "";
+      if (looksLikeRawHtml(trimmed)) return "";
       let line = escapeHtml(trimmed);
       line = line.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g, "");
-      line = line.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, t, u) => `<a href="${u}">${t}</a>`);
+      line = line.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, txt, u) => `<a href="${u}">${txt}</a>`);
+      line = line.replace(/&lt;(https?:\/\/[^&]+)&gt;/gi, (_, u) => `<a href="${u}">${u}</a>`);
       line = line.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
       line = line.replace(/__([^_]+)__/g, "<strong>$1</strong>");
       line = line.replace(/\*(?!\s)([^*]+?)\*/g, "<em>$1</em>");
@@ -359,12 +403,16 @@
   const ALLOWED = new Set(["P", "BR", "STRONG", "B", "EM", "I", "U", "UL", "OL", "LI", "BLOCKQUOTE", "A", "H1", "H2", "H3", "H4", "SPAN"]);
 
   function sanitize(html, hideUrls) {
-    const doc = new DOMParser().parseFromString("<div id='root'>" + html + "</div>", "text/html");
+    const doc = new DOMParser().parseFromString("<div id='root'>" + stripBoilerplate(html) + "</div>", "text/html");
     const root = doc.getElementById("root");
+    [...root.querySelectorAll("[id], [class]")].forEach((el) => {
+      const hook = ((el.id || "") + " " + (el.getAttribute("class") || "")).toLowerCase();
+      if (/sharingbuttons|share-buttons|sharedaddy|jp-sharing|social-share|share-this/.test(hook)) el.remove();
+    });
     cleanNode(root, hideUrls);
     [...root.querySelectorAll("p")].forEach((p) => {
-      const t = p.textContent.replace(/\s+/g, " ").trim();
-      if (/^(#[\w.-]+\s*)+$/.test(t) || /^tags?:/i.test(t)) p.remove();
+      const txt = p.textContent.replace(/\s+/g, " ").trim();
+      if (/^(#[\w.-]+\s*)+$/.test(txt) || /^tags?:/i.test(txt) || looksLikeRawHtml(txt)) p.remove();
     });
     return root.innerHTML;
   }
@@ -593,7 +641,25 @@
   }
 
   function backLeafHtml(num) {
-    return `<article class="half booklet-leaf back-cover" data-booklet-page="${num}">${runHeadHtml()}<div class="flyer-body"></div>${halfFooterHtml()}</article>`;
+    const b = brand();
+    const qr = state.showQr
+      ? `<div class="back-a-qr-card">${makeQrSvg(qrUrl())}</div>`
+      : "";
+    const foot = (state.contact || "").trim() || b.tagline || "";
+    const footHtml = foot ? `<p class="back-a-foot">${escapeHtml(foot)}</p>` : "";
+    return `<article class="half booklet-leaf back-cover" data-booklet-page="${num}">
+      <div class="back-a-banner">
+        <img src="${escapeHtml(b.logoWhite)}" alt="${escapeHtml(b.name)}">
+      </div>
+      <div class="back-a-body">
+        <h1 class="back-a-callout">Read more</h1>
+        <h2 class="back-a-sub">Share this story</h2>
+        ${qr}
+        <p class="back-a-scan">${state.showQr ? "Scan to read and share" : ""}</p>
+        <p class="back-a-url">${escapeHtml(b.joinLabel)}</p>
+        ${footHtml}
+      </div>
+    </article>`;
   }
 
   function flyerFrontHtml(hasContent) {
@@ -864,13 +930,9 @@
     for (let p = 2; p < n; p++) {
       rest = fillBody(byNum[p].querySelector(".flyer-body"), rest);
     }
-    if (rest.length) {
-      const trial = fillBody(byNum[n].querySelector(".flyer-body"), rest);
-      if (trial.length) {
-        byNum[n].querySelector(".flyer-body").innerHTML = "";
-        return { ok: false, lost: trial.length };
-      }
-    }
+    // The back cover (page n) stays a dedicated Option A join/share panel.
+    // Leftover text goes on a larger booklet, not onto the back cover.
+    if (rest.length) return { ok: false, lost: rest.length };
     return { ok: true, lost: 0 };
   }
 
@@ -889,13 +951,13 @@
       chosen = last || tryBookletN(blocks, size, MAX_BOOKLET_PAGES);
       chosen.pages = MAX_BOOKLET_PAGES;
       chosen.ok = false;
-      // Lay out what will fit on 16 pages, including leftover on the back cover.
+      // Lay out what will fit on pages 1–15; keep page 16 as the Option A back cover.
       mountBookletLeaves(MAX_BOOKLET_PAGES, size);
       const leaves = [...$("sheet").querySelectorAll(".booklet-leaf")];
       const byNum = {};
       leaves.forEach((el) => { byNum[+el.getAttribute("data-booklet-page")] = el; });
       let rest = fillBody(byNum[1].querySelector(".flyer-body"), blocks);
-      for (let p = 2; p <= MAX_BOOKLET_PAGES; p++) {
+      for (let p = 2; p < MAX_BOOKLET_PAGES; p++) {
         rest = fillBody(byNum[p].querySelector(".flyer-body"), rest);
       }
       chosen.lost = rest.length;
@@ -1557,6 +1619,10 @@
     getLayout: () => ({ ...layout }),
     getPrintPlan,
     imposeSheets,
+    markdownToHtml,
+    sanitize,
+    htmlToPlain,
+    stripBoilerplate,
     loadManual(data) {
       bodyTouched = false;
       if (data.brand) state.brand = data.brand;

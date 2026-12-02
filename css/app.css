@@ -849,6 +849,106 @@ html.mode-booklet { --sheet-w: 5.5in; }
   color: #000;
 }
 
+
+/* ---------- Booklet back cover (Option A) ---------- */
+
+.half.back-cover {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.back-a-banner {
+  flex: 0 0 1.85in;
+  background: var(--red);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.28in 0.32in;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.back-a-banner img {
+  width: 4.6in;
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+.brand-frso .back-a-banner img {
+  width: 4.45in;
+}
+.back-a-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.28in 0.32in 0.26in;
+  min-height: 0;
+}
+.back-a-callout {
+  margin: 0.06in 0 0;
+  font-family: "League Spartan", sans-serif;
+  font-weight: 700;
+  font-size: 34pt;
+  letter-spacing: -0.01em;
+  line-height: 0.92;
+  text-align: center;
+  text-transform: uppercase;
+  color: #111;
+}
+.back-a-sub {
+  margin: 0.1in 0 0.2in;
+  font-family: "League Spartan", sans-serif;
+  font-weight: 700;
+  font-size: 16pt;
+  letter-spacing: 0.08em;
+  color: var(--red);
+  text-align: center;
+  text-transform: uppercase;
+}
+.back-a-qr-card {
+  width: 2.25in;
+  height: 2.25in;
+  border: 4.5pt solid #111;
+  padding: 0.12in;
+  background: #fff;
+  flex: 0 0 auto;
+}
+.back-a-qr-card svg { width: 100%; height: 100%; display: block; }
+.back-a-scan {
+  margin: 0.16in 0 0.06in;
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 13pt;
+  text-align: center;
+  color: #000;
+}
+.back-a-scan:empty { display: none; }
+.back-a-url {
+  margin: 0;
+  font-family: "League Spartan", sans-serif;
+  font-weight: 700;
+  font-size: 16pt;
+  letter-spacing: 0.02em;
+  text-align: center;
+  text-transform: uppercase;
+  color: #111;
+}
+.back-a-foot {
+  margin-top: auto;
+  width: 100%;
+  border-top: 3pt solid #111;
+  padding-top: 0.12in;
+  text-align: center;
+  font-family: "Barlow Condensed", sans-serif;
+  font-weight: 700;
+  font-size: 13pt;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #111;
+  line-height: 1.2;
+}
+
 .print-page .booklet-sheet { width: 11in; height: calc(8.5in - 1px); }
 .print-page .booklet-sheet .half { height: calc(8.5in - 1px); }
 

@@ -1,6 +1,6 @@
 /* App-shell cache only. Never intercept write.as, fightbacknews.org, or frso.org
    (or any other off-origin request). Article fetches and remote images go to the network. */
-const CACHE = "flyer-maker-v4";
+const CACHE = "flyer-maker-v5";
 const SHELL = [
   "./",
   "./index.html",
